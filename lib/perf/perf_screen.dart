@@ -101,8 +101,11 @@ String _dist(Object? value) {
       'max ${_ms(d['max'])}';
 }
 
-String _kb(Object? bytes) =>
-    bytes is num ? '${(bytes / 1024).toStringAsFixed(0)}KB' : '-';
+String _kb(Object? bytes) {
+  if (bytes is! num) return '-';
+  final kb = bytes / 1024;
+  return kb < 10 ? '${kb.toStringAsFixed(1)}KB' : '${kb.toStringAsFixed(0)}KB';
+}
 
 /// A short plain-text version of a report (as from [reportJson]).
 String summarize(Map<String, Object?> report) {
