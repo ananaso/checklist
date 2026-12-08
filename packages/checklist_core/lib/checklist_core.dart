@@ -4,4 +4,5 @@ library;
 
 export 'src/checklist_store.dart';
 export 'src/database.dart';
+export 'src/perf.dart';
 export 'src/remote_checklist_store.dart';

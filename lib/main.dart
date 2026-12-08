@@ -4,9 +4,12 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'perf/perf.dart';
 import 'store/open_store.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  startPerfRecording();
   runApp(
     MultiProvider(
       providers: [

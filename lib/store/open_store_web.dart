@@ -1,11 +1,14 @@
 import 'package:checklist_core/checklist_core.dart';
 import 'package:web/web.dart' as web;
 
+import '../perf/perf.dart';
+
 /// Connects to the checklist server the page was loaded from.
 ChecklistStore openStore() {
   return RemoteChecklistStore(
     Uri.base.resolve('api/'),
     onUnauthorized: _reloadToLogIn,
+    perf: perf,
   );
 }
 

@@ -41,6 +41,7 @@ void main() {
   RemoteChecklistStore connect(
     String? user, {
     void Function()? onUnauthorized,
+    PerfRecorder? perf,
   }) {
     final store = RemoteChecklistStore(
       api,
@@ -48,6 +49,7 @@ void main() {
       connect: (uri) =>
           IOWebSocketChannel.connect(uri, headers: {'Remote-User': ?user}),
       onUnauthorized: onUnauthorized,
+      perf: perf,
     );
     stores.add(store);
     return store;
@@ -165,6 +167,50 @@ void main() {
     const title = 'Épicerie 🛒 — ½ kg';
     await store.createChecklist(title);
     expect((await store.watchChecklists().first).single.title, title);
+  });
+
+  test('timings are recorded: calls, server time, wasted fetches', () async {
+    final perf = PerfRecorder();
+    final store = connect('you', perf: perf);
+    final lists = store.watchChecklists().asBroadcastStream();
+    await lists.first;
+
+    await store.createChecklist('Groceries');
+    await until(lists, (l) => l.length == 1);
+
+    final json = perf.toJson();
+    final rpc = json['rpc'] as Map<String, Object?>;
+    expect(rpc.keys, containsAll(['checklists', 'createChecklist']));
+    final create = rpc['createChecklist'] as Map<String, Object?>;
+    expect(create['count'], 1);
+    // The server's Server-Timing header made it through.
+    expect(create['serverMeanMs'], greaterThan(0));
+    // The change reached the screen, and was timed from our call.
+    expect((json['settle'] as Map)['count'], 1);
+    expect((json['marks'] as Map).keys, contains('firstData'));
+    expect((json['counters'] as Map)['ws.connect'], 1);
+    // Our own change is announced twice (by us and by the server's socket),
+    // and the second fetch finds the data already up to date.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final fetches = perf.toJson()['fetches'] as Map<String, Object?>;
+    expect(fetches['unchanged'], greaterThan(0));
+  });
+
+  test('a report can be sent to the server log', () async {
+    final store = connect('you');
+    await store.uploadPerfReport(jsonEncode({'marks': {}}));
+    final badStatus = await http.post(
+      api.resolve('perf'),
+      headers: {'Remote-User': 'you', 'Content-Type': 'application/json'},
+      body: '[1]',
+    );
+    expect(badStatus.statusCode, 400);
+    final unauthorized = await http.post(
+      api.resolve('perf'),
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    );
+    expect(unauthorized.statusCode, 401);
   });
 
   test('requests without the login proxy\'s header are refused', () async {

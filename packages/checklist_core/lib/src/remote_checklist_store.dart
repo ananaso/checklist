@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'checklist_store.dart';
 import 'database.dart';
+import 'perf.dart';
 import 'protocol.dart';
 
 /// A call to the server failed, other than with a [FormatException].
@@ -30,12 +31,13 @@ class RemoteChecklistStore implements ChecklistStore {
   /// [onUnauthorized] runs when the server (or the login proxy in front of
   /// it) rejects a call because the login expired; the web app reloads the
   /// page there, which leads to the login page. [client] and [connect] let
-  /// tests send their own headers.
+  /// tests send their own headers. Timings go to [perf] when given.
   RemoteChecklistStore(
     Uri apiBase, {
     http.Client? client,
     WebSocketChannel Function(Uri uri)? connect,
     void Function()? onUnauthorized,
+    this.perf,
   }) : _rpcUri = apiBase.resolve('rpc'),
        _eventsUri = _webSocketUri(apiBase.resolve('events')),
        _client = client ?? http.Client(),
@@ -47,6 +49,11 @@ class RemoteChecklistStore implements ChecklistStore {
   final http.Client _client;
   final WebSocketChannel Function(Uri uri) _connect;
   final void Function()? _onUnauthorized;
+  final PerfRecorder? perf;
+
+  /// When the latest unseen change was made by this client, for measuring how
+  /// long it takes to show up on screen.
+  ({String method, double startMs, double callMs})? _pendingChange;
 
   /// Fires whenever data may have changed and streams should fetch again.
   final _changes = StreamController<void>.broadcast();
@@ -66,6 +73,7 @@ class RemoteChecklistStore implements ChecklistStore {
   /// to the foreground, since phones drop sockets of backgrounded apps.
   void refresh() {
     if (_closed) return;
+    perf?.event('refresh');
     _notify();
     if (!_wakeUp.isCompleted) _wakeUp.complete();
   }
@@ -85,7 +93,14 @@ class RemoteChecklistStore implements ChecklistStore {
 
   // Calls.
 
-  Future<Json> _call(String method, [Map<String, Json> args = const {}]) async {
+  Future<Json> _call(
+    String method, [
+    Map<String, Json> args = const {},
+    String? fetchCause,
+    void Function(RpcSample sample)? onSample,
+  ]) async {
+    final requestBody = jsonEncode({'method': method, 'args': args});
+    final startMs = perf?.now() ?? 0;
     final http.Response response;
     try {
       response = await _client.post(
@@ -97,11 +112,20 @@ class RemoteChecklistStore implements ChecklistStore {
           // login page, which a script can't follow.
           'X-Requested-With': 'XMLHttpRequest',
         },
-        body: jsonEncode({'method': method, 'args': args}),
+        body: requestBody,
       );
     } on http.ClientException catch (error) {
+      _record(method, fetchCause, startMs, requestBody, null, onSample);
       throw RemoteStoreException('Can\'t reach the server: ${error.message}');
     }
+    final sample = _record(
+      method,
+      fetchCause,
+      startMs,
+      requestBody,
+      response,
+      onSample,
+    );
     if (response.statusCode == 401 || response.statusCode == 403) {
       _onUnauthorized?.call();
       throw const RemoteStoreException('Not logged in');
@@ -120,7 +144,16 @@ class RemoteChecklistStore implements ChecklistStore {
     if (response.statusCode == 200 &&
         body is Map &&
         body.containsKey('result')) {
-      if (mutatingMethods.contains(method)) _notify();
+      if (mutatingMethods.contains(method)) {
+        if (sample != null) {
+          _pendingChange = (
+            method: method,
+            startMs: sample.startMs,
+            callMs: sample.totalMs,
+          );
+        }
+        _notify();
+      }
       return body['result'];
     }
     final error = body is Map ? body['error'] : null;
@@ -128,6 +161,55 @@ class RemoteChecklistStore implements ChecklistStore {
     final message = error is Map ? '${error['message']}' : 'Server error';
     if (type == RpcErrorType.format) throw FormatException(message);
     throw RemoteStoreException(message);
+  }
+
+  /// Notes a finished call in [perf]; null without one.
+  RpcSample? _record(
+    String method,
+    String? fetchCause,
+    double startMs,
+    String requestBody,
+    http.Response? response,
+    void Function(RpcSample sample)? onSample,
+  ) {
+    final perf = this.perf;
+    if (perf == null) return null;
+    final serverTiming = response?.headers['server-timing'];
+    final serverMs = serverTiming == null
+        ? null
+        : double.tryParse(
+            RegExp(r'app;dur=([\d.]+)').firstMatch(serverTiming)?.group(1) ??
+                '',
+          );
+    final sample = RpcSample(
+      method: method,
+      kind: fetchCause == null ? 'call' : 'fetch',
+      cause: fetchCause,
+      startMs: startMs,
+      totalMs: perf.now() - startMs,
+      serverMs: serverMs,
+      requestBytes: utf8.encode(requestBody).length,
+      responseBytes: response?.bodyBytes.length ?? 0,
+      status: response?.statusCode ?? 0,
+    );
+    perf.addSample(sample);
+    onSample?.call(sample);
+    return sample;
+  }
+
+  /// Sends the performance report to the server's log.
+  Future<void> uploadPerfReport(String json) async {
+    final response = await _client.post(
+      _rpcUri.resolve('perf'),
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: json,
+    );
+    if (response.statusCode != 204) {
+      throw RemoteStoreException('Upload failed (${response.statusCode})');
+    }
   }
 
   // Live updates.
@@ -146,7 +228,7 @@ class RemoteChecklistStore implements ChecklistStore {
     var stale = false;
     var emitted = false;
 
-    Future<void> load() async {
+    Future<void> load(String cause) async {
       // Changes during a fetch trigger one more fetch once it's done, so the
       // stream ends on the latest data without fetches piling up.
       if (loading) {
@@ -157,12 +239,23 @@ class RemoteChecklistStore implements ChecklistStore {
       try {
         do {
           stale = false;
-          final result = await _call(method, args);
+          RpcSample? sample;
+          final result = await _call(
+            method,
+            args,
+            cause,
+            (s) => sample = s,
+          );
           final encoded = jsonEncode(result);
-          if (controller.isClosed || encoded == last) continue;
+          if (controller.isClosed || encoded == last) {
+            sample?.changed = false;
+            continue;
+          }
+          sample?.changed = true;
           last = encoded;
           emitted = true;
           controller.add(decode(result));
+          _noteShown(method);
         } while (stale && !controller.isClosed);
       } catch (error, stackTrace) {
         // Before the first value there's nothing to show, so report it (this
@@ -179,12 +272,29 @@ class RemoteChecklistStore implements ChecklistStore {
     controller = StreamController<T>(
       onListen: () {
         _startEvents();
-        changes = _changes.stream.listen((_) => load());
-        load();
+        changes = _changes.stream.listen((_) => load('change'));
+        load('initial');
       },
       onCancel: () => changes?.cancel(),
     );
     return controller.stream;
+  }
+
+  /// Called when a watch has new data: the first one, and the first after one
+  /// of our own changes, are worth timing.
+  void _noteShown(String method) {
+    final perf = this.perf;
+    if (perf == null) return;
+    perf.mark('firstData');
+    perf.event('data', {'method': method});
+    final pending = _pendingChange;
+    if (pending == null) return;
+    _pendingChange = null;
+    final elapsed = perf.now() - pending.startMs;
+    // A change someone else made, or a stale fetch, isn't ours to time.
+    if (elapsed < 10000) {
+      perf.addSettle(pending.method, pending.callMs, elapsed);
+    }
   }
 
   /// Keeps a connection to the server's change events open until [close],
@@ -204,10 +314,13 @@ class RemoteChecklistStore implements ChecklistStore {
         final channel = _channel = _connect(_eventsUri);
         await channel.ready;
         delay = minDelay;
+        perf?.count('ws.connect');
         // Catch up on anything that changed while disconnected.
         _notify();
         await for (final message in channel.stream) {
           if (message is String && message.contains('"changed"')) {
+            perf?.count('ws.changed');
+            perf?.event('ws.changed');
             _notify();
           }
         }
@@ -216,6 +329,8 @@ class RemoteChecklistStore implements ChecklistStore {
       }
       _channel = null;
       if (_closed) break;
+      perf?.count('ws.disconnect');
+      perf?.event('ws.disconnect');
       // The socket may have been refused because the login expired; a call
       // finds out, and reports it to [_onUnauthorized].
       try {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
+import 'package:checklist/perf/perf_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -263,6 +264,16 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               ),
               PopupMenuItem(onTap: _export, child: const Text('Export…')),
               PopupMenuItem(onTap: _import, child: const Text('Import…')),
+              if (Provider.of<ChecklistStore>(context, listen: false)
+                  is RemoteChecklistStore)
+                PopupMenuItem(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => const PerfScreen(),
+                    ),
+                  ),
+                  child: const Text('Performance…'),
+                ),
             ],
           ),
         ],
