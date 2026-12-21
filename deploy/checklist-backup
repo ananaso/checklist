@@ -1,0 +1,35 @@
+#!/bin/sh
+# Takes a consistent copy of the checklist database while the server runs, checks it, and deletes copies older
+# than $KEEP_DAYS days (30 by default). Started by checklist-backup.service, which runs it as the container's user
+# (see checklist.container), so a file SQLite creates beside the database (its -shm) belongs to that user and the
+# container can still open it. README.md says how to set it up and how to restore.
+#
+# sqlite3 runs here on the server, not in the image, which has no sqlite3 command.
+set -eu
+
+db=/var/lib/checklist-data/checklist.sqlite
+dir=/var/lib/checklist-backup
+keep_days=${KEEP_DAYS:-30}
+
+# sqlite3 would create an empty database in its place
+if [ ! -s "$db" ]; then
+    echo "no database at $db" >&2
+    exit 1
+fi
+
+name=checklist-$(date +%Y%m%d-%H%M%S).sqlite
+tmp=$dir/.partial-$name
+trap 'rm -f "$tmp"' EXIT
+
+# .backup copies a consistent snapshot, the write-ahead log included, without stopping the server; the timeout
+# waits out a write in progress
+sqlite3 -bail -cmd ".timeout 10000" "$db" ".backup '$tmp'"
+result=$(sqlite3 -bail "$tmp" "pragma integrity_check")
+if [ "$result" != ok ]; then
+    echo "the copy failed its integrity check: $result" >&2
+    exit 1
+fi
+mv "$tmp" "$dir/$name"
+echo "backup: $dir/$name"
+
+find "$dir" -maxdepth 1 -name 'checklist-*.sqlite' -type f -mtime +"$keep_days" -print -delete

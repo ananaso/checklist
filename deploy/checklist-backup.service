@@ -1,0 +1,20 @@
+[Unit]
+Description=Back up the checklist database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/checklist-backup
+# the container's user (see checklist.container), which owns the database
+User=1910010001
+Group=1910010001
+UMask=0077
+# Environment=KEEP_DAYS=30
+
+# it reads the database and writes the backup folder, and nothing else
+ProtectSystem=strict
+ReadWritePaths=/var/lib/checklist-data /var/lib/checklist-backup
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+TimeoutStartSec=300

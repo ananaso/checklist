@@ -19,20 +19,17 @@ checklist.example.com {
 		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
 	}
 
-	# The checklist server: calls from the app, and the WebSocket that tells
-	# it about changes.
-	handle /api/* {
-		reverse_proxy 127.0.0.1:8090
-	}
+	# The container's health check, for Podman only: it needs no login, so it
+	# isn't passed through even to people who are logged in.
+	respond /healthz 404
 
-	# The Flutter web build, uploaded by deploy/deploy.sh.
-	handle {
-		root * /srv/checklist/web
-		# Flutter's file names don't change between builds, so make browsers
-		# check for a newer copy on every load instead of caching it.
-		header Cache-Control "no-cache"
-		file_server
-	}
+	# The checklist container serves everything: the web app's files (with
+	# their cache headers and compression) and, under /api/, the calls from
+	# the app and the WebSocket that tells it about changes. reverse_proxy
+	# passes WebSocket upgrades through by itself.
+	reverse_proxy 127.0.0.1:8090
 
+	# For the API's replies; the server compresses the web files itself, and
+	# Caddy leaves those as they are.
 	encode zstd gzip
 }
