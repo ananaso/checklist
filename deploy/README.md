@@ -339,7 +339,8 @@ See the [root README](../README.md#local-development).
   else.
 - Emoji and symbols in titles use fonts served from `/fonts/` on your own server, so the app makes no requests to
   Google. Other scripts (e.g. Chinese, Japanese) show as empty boxes unless you add them to
-  `tool/fetch_fallback_fonts.sh`.
+  `tool/fetch_fallback_fonts.sh`. The build checks each font file against `tool/fallback_fonts.sha256`; after adding
+  a family or upgrading Flutter, update that list as the top of the script describes.
 - `/healthz` is for Podman's health check only. Caddy answers it with 404, so it is not reachable from outside.
 
 ## Troubleshooting
