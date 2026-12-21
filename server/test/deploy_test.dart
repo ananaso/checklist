@@ -1,5 +1,6 @@
 // What the container image relies on: the health check, and serving the web
 // app's files the way Caddy used to.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checklist_core/checklist_core.dart';
@@ -129,6 +130,21 @@ void main() {
         }
       });
     }
+
+    test('a HEAD request does not empty the compressed copy', () async {
+      final client = HttpClient()..autoUncompress = false;
+      addTearDown(client.close);
+      final head = await client.headUrl(base.resolve('main.dart.js'));
+      head.headers.set('accept-encoding', 'gzip');
+      await (await head.close()).drain<void>();
+
+      final get = await client.getUrl(base.resolve('main.dart.js'));
+      get.headers.set('accept-encoding', 'gzip');
+      final response = await get.close();
+      final body = await response.fold<List<int>>([], (a, b) => a..addAll(b));
+      expect(response.headers.value('content-encoding'), 'gzip');
+      expect(utf8.decode(gzip.decode(body)), 'console.log("hello");\n' * 200);
+    });
 
     test('API responses keep their own caching rules', () async {
       final response = await http.post(

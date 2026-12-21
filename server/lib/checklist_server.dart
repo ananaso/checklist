@@ -279,7 +279,10 @@ Middleware _gzip() {
   return (inner) => (request) async {
     final response = await inner(request);
     final type = response.mimeType ?? '';
-    if (response.statusCode != 200 ||
+    // GET only: a HEAD response has no body, and caching its gzip would
+    // serve every later GET of that file empty.
+    if (request.method != 'GET' ||
+        response.statusCode != 200 ||
         !(request.headers['accept-encoding'] ?? '').contains('gzip') ||
         response.headers.containsKey('content-encoding') ||
         !(type.startsWith('text/') ||

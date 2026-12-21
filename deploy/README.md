@@ -50,6 +50,9 @@ sudo systemctl enable --now podman-auto-update.timer
 
 And `sqlite3`, for the backups: `sudo dnf install -y sqlite`.
 
+And `passt`, for the container's own network (`Network=pasta`, so no other container can reach the server around
+Caddy): `rpm -q passt || sudo dnf install -y passt`.
+
 ## The image
 
 Merge to `main` and wait for the `image` workflow to pass. GitHub makes a new package **private** even when its
