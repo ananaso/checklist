@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: pub
+    directories: [/, /packages/checklist_core, /server]
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  # Bumps the Dart image tags in the Containerfile. FLUTTER_VERSION and FLUTTER_COMMIT there are not bumped: set them
+  # by hand in the same pull request, to the Flutter release that bundles the new Dart.
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }

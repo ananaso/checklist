@@ -1,0 +1,49 @@
+name: image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "53 7 * * 1" # weekly rebuild, to pick up base image security fixes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one run at a time for each branch, so an older build cannot finish last and take over the :main tag
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm # native build for the server's processor
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ananaso/checklist
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # a stage of the Containerfile, so the checks run on the SDKs and packages the image is built with; the
+      # stages they share with the image are cached for the build below
+      - name: Analyze, check formatting and test
+        run: docker build --pull -f Containerfile --target check --output type=cacheonly .
+      - name: Build
+        run: docker build --pull -f Containerfile --build-arg VERSION="$GITHUB_SHA" -t "$IMAGE:main" .
+      - name: Start the image and check what it serves
+        run: .github/smoke-test.sh "$IMAGE:main"
+      - name: Publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # a tag that stays put, to go back to; the date tells weekly rebuilds of one commit apart
+          pinned="$IMAGE:$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          docker tag "$IMAGE:main" "$pinned"
+          docker push "$pinned"
+          docker push "$IMAGE:main" # last: the server follows this one

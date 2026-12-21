@@ -30,9 +30,12 @@ and addresses out of the repos (the existing READMEs use `example.com`; keep doi
 
 ## Status (2026-12-21)
 
-- **A. Containerfile:** in progress.
+- **A. Containerfile:** done, 4cf27a6 (built and run locally on x86_64; arm64 is first built by CI).
 - **B. Server changes:** done, 1988372 (health endpoint, `healthcheck` command, `no-cache` for the web files).
-- **C. CI and dependency updates:** in progress.
+- **C. CI and dependency updates:** done, pending the first CI run on arm64: `.github/workflows/image.yml` (checks
+  in the Containerfile's `check` stage, smoke test in `.github/smoke-test.sh`, publish), `.github/dependabot.yml`,
+  and SHA-256 hashes for the fallback fonts (`tool/fallback_fonts.sha256`). Checks, build and smoke test pass
+  locally on x86_64.
 - **D. Server-side deploy files and docs:** done, 7a3f669 (Quadlet, backup timer, Caddy block, README with the
   move and rollback); the Authelia files were removed and the README pointed at the gateway in a later commit. The
   move on the server is pending: the user runs it, once the image is published.

@@ -7,7 +7,8 @@
 # own Dart, which the Dart image's tag should match (both stages use the same tag).
 FROM docker.io/library/dart:3.14.3 AS web
 # Keep the two in step with releases_linux.json (https://docs.flutter.dev/install/archive). 3.50.3 bundles
-# Dart 3.14.3.
+# Dart 3.14.3. Dependabot bumps the Dart image tags but not these: update them by hand in the same pull request,
+# to the Flutter release that bundles the new Dart (and the font hashes, see tool/fetch_fallback_fonts.sh).
 ARG FLUTTER_VERSION=3.50.3
 ARG FLUTTER_COMMIT=493b58a7f990b9f69491a0116208c713946ece77
 # a tag can be moved; the commit from the release list can't
@@ -17,7 +18,7 @@ ENV PATH=/opt/flutter/bin:$PATH
 RUN flutter --disable-analytics && flutter precache --web
 WORKDIR /src
 # The fallback fonts depend only on the Flutter version, so they are fetched before the sources are copied in
-COPY tool/fetch_fallback_fonts.sh tool/
+COPY tool/fetch_fallback_fonts.sh tool/fallback_fonts.sha256 tool/
 RUN tool/fetch_fallback_fonts.sh /fonts
 COPY pubspec.yaml pubspec.lock ./
 COPY packages/checklist_core/pubspec.yaml packages/checklist_core/
@@ -38,6 +39,17 @@ RUN dart pub get --enforce-lockfile
 COPY packages/ /src/packages/
 COPY server/ ./
 RUN dart build cli --target bin/server.dart --output /out
+
+# Analysis, formatting and tests, with the SDKs and packages the image is built from. Not part of the image (which
+# is the last stage); CI runs them first with `docker build --target check --output type=cacheonly .`.
+FROM web AS check
+COPY server/ server/
+RUN cd packages/checklist_core && dart pub get --enforce-lockfile
+RUN cd server && dart pub get --enforce-lockfile
+RUN flutter analyze --fatal-infos \
+ && dart format --output=none --set-exit-if-changed lib packages server \
+ && cd packages/checklist_core && dart test \
+ && cd ../../server && dart test
 
 # glibc, not Alpine: that SQLite library links against glibc. Nothing else is installed: the server makes no
 # outbound connections, so it needs no CA certificates.

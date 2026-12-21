@@ -33,7 +33,10 @@ cd server && dart run bin/server.dart --database /tmp/checklist.sqlite \
 # open http://127.0.0.1:8090
 ```
 
-Tests: `dart test` in `packages/checklist_core` and in `server`.
+Tests: `dart test` in `packages/checklist_core` and in `server`. CI runs those,
+`flutter analyze` and `dart format` in the `check` stage of the Containerfile,
+with the SDK versions the image pins: `podman build --target check -f
+Containerfile .` runs them the same way.
 
 To try the image the server runs (Podman or Docker; it builds the web app and
 the server itself, so it needs neither Flutter nor Dart installed):
@@ -50,4 +53,5 @@ curl -i -X POST -H 'Remote-User: dev' --data '{}' \
 
 The image requires a login (the `Remote-User` header Caddy adds), so a
 browser pointed at it gets 401s from the API; use the `dart run` command above
-to click around.
+to click around. `.github/smoke-test.sh checklist` runs CI's checks of a built
+image (with Docker).
