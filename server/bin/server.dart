@@ -3,11 +3,19 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:checklist_server/checklist_server.dart';
+import 'package:checklist_server/healthcheck.dart';
 import 'package:drift/native.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
 Future<void> main(List<String> arguments) async {
+  final healthcheckParser = ArgParser()
+    ..addOption(
+      'url',
+      help: 'Health endpoint to check.',
+      defaultsTo: '$defaultHealthUrl',
+    )
+    ..addFlag('help', abbr: 'h', negatable: false);
   final parser = ArgParser()
     ..addOption(
       'listen',
@@ -16,13 +24,9 @@ Future<void> main(List<String> arguments) async {
     )
     ..addOption(
       'database',
-      help: 'Path of the SQLite database file (created if missing).',
-      mandatory: true,
+      help: 'Path of the SQLite database file (created if missing). Required.',
     )
-    ..addOption(
-      'web-root',
-      help: 'Also serve the web app from this directory (for development).',
-    )
+    ..addOption('web-root', help: 'Also serve the web app from this directory.')
     ..addFlag(
       'no-auth',
       negatable: false,
@@ -30,20 +34,53 @@ Future<void> main(List<String> arguments) async {
           'Accept requests without the Remote-User header the login proxy '
           'adds. Development only; requires a loopback --listen address.',
     )
-    ..addFlag('help', abbr: 'h', negatable: false);
+    ..addFlag('help', abbr: 'h', negatable: false)
+    ..addCommand('healthcheck', healthcheckParser);
+
+  final usage =
+      'Usage: server --database <file> [options]\n'
+      '       server healthcheck [--url <url>]\n'
+      '\n'
+      '${parser.usage}\n'
+      '\n'
+      'healthcheck: exit 0 if the running server and its database answer, '
+      'else 1.\n'
+      '${healthcheckParser.usage}';
 
   final ArgResults options;
   try {
     options = parser.parse(arguments);
-    if (options.flag('help')) {
-      print(parser.usage);
+    if (options.flag('help') || (options.command?.flag('help') ?? false)) {
+      print(usage);
       return;
+    }
+    if (options.command == null && options.rest.isNotEmpty) {
+      throw ArgParserException(
+        'Unexpected arguments: ${options.rest.join(' ')}',
+      );
+    }
+    if (options.command case final command? when command.rest.isNotEmpty) {
+      throw ArgParserException(
+        'Unexpected arguments: ${command.rest.join(' ')}',
+      );
+    }
+    if (options.command == null && options.option('database') == null) {
+      throw ArgParserException('Option database is mandatory.');
     }
   } on ArgParserException catch (e) {
     stderr
       ..writeln(e.message)
-      ..writeln(parser.usage);
+      ..writeln(usage);
     exit(64);
+  }
+
+  if (options.command case final command?) {
+    final url = Uri.tryParse(command.option('url')!);
+    if (url == null || !url.isScheme('http')) {
+      stderr.writeln('--url must be an http:// URL');
+      exit(64);
+    }
+    exit(await runHealthcheck(url));
   }
 
   final listen = options.option('listen')!;
@@ -84,8 +121,14 @@ Future<void> main(List<String> arguments) async {
     requireUser: !noAuth,
     webRoot: options.option('web-root'),
   );
+  final logged = const Pipeline()
+      .addMiddleware(logRequests())
+      .addHandler(server.handler);
   final http = await shelf_io.serve(
-    const Pipeline().addMiddleware(logRequests()).addHandler(server.handler),
+    // Health checks run every few seconds; only their failures are logged.
+    (request) => request.url.path == 'healthz'
+        ? server.handler(request)
+        : logged(request),
     address ?? host,
     port,
   );

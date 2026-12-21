@@ -24,12 +24,27 @@ class ChecklistServer {
   /// Serves [store]. With [requireUser], every request must carry the
   /// `Remote-User` header the login proxy adds; turn it off only for local
   /// development. With [webRoot], also serves the web app's files from that
-  /// directory, for development without Caddy.
-  ChecklistServer(this.store, {this.requireUser = true, this.webRoot});
+  /// directory (the container image serves the web build this way).
+  ///
+  /// `GET /healthz` answers `ok` without a login once [healthCheck] completes,
+  /// or 503 if it throws or takes too long. By default it runs `SELECT 1` when
+  /// [store] is an [AppDatabase].
+  ChecklistServer(
+    this.store, {
+    this.requireUser = true,
+    this.webRoot,
+    Future<void> Function()? healthCheck,
+  }) : healthCheck = healthCheck ?? _defaultHealthCheck(store);
 
   final ChecklistStore store;
   final bool requireUser;
   final String? webRoot;
+  final Future<void> Function() healthCheck;
+
+  static Future<void> Function() _defaultHealthCheck(ChecklistStore store) =>
+      store is AppDatabase
+      ? () => store.customSelect('SELECT 1').get()
+      : () async {};
 
   final _clients = <WebSocketChannel>{};
 
@@ -51,6 +66,7 @@ class ChecklistServer {
     final files = webRoot == null
         ? null
         : const Pipeline()
+              .addMiddleware(_noCache)
               .addMiddleware(_gzip())
               .addHandler(
                 createStaticHandler(webRoot!, defaultDocument: 'index.html'),
@@ -58,6 +74,7 @@ class ChecklistServer {
 
     return (Request request) async {
       final path = request.url.path;
+      if (path == 'healthz') return _health(request);
       if (path == 'api/rpc' || path == 'api/events' || path == 'api/perf') {
         final refusal = _checkAccess(request);
         if (refusal != null) return refusal;
@@ -69,6 +86,30 @@ class ChecklistServer {
       if (files != null) return files(request);
       return Response.notFound('Not found');
     };
+  }
+
+  /// Tells a container health check whether the server and its database
+  /// answer. Needs no login: it reveals nothing, and the login proxy doesn't
+  /// pass it through from outside.
+  Future<Response> _health(Request request) async {
+    if (request.method != 'GET' && request.method != 'HEAD') {
+      return Response(
+        405,
+        body: 'Use GET',
+        headers: {'allow': 'GET, HEAD', 'cache-control': 'no-store'},
+      );
+    }
+    const headers = {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+    };
+    try {
+      await healthCheck().timeout(const Duration(seconds: 2));
+    } catch (e) {
+      print('Health check failed: $e');
+      return Response(503, body: 'database unavailable', headers: headers);
+    }
+    return Response.ok('ok', headers: headers);
   }
 
   /// Rejects requests that didn't come through the login proxy, or that a
@@ -222,9 +263,17 @@ class ChecklistServer {
       });
 }
 
-/// Compresses static files the way Caddy's `encode` does in production, so
-/// development and benchmarks see realistic download sizes. Compressed
-/// copies are kept in memory.
+/// Makes browsers check for a newer copy of the web app's files on every
+/// load: Flutter's file names don't change between builds.
+Handler _noCache(Handler inner) => (request) async {
+  final response = await inner(request);
+  if (response.headers.containsKey('cache-control')) return response;
+  return response.change(headers: {'cache-control': 'no-cache'});
+};
+
+/// Compresses the web app's files, as Caddy's `encode` would. Compressed
+/// copies are kept in memory, one per file path (the web build is a fixed
+/// set of files), and redone when a file's modification time changes.
 Middleware _gzip() {
   final cache = <String, ({String? modified, List<int> bytes})>{};
   return (inner) => (request) async {
