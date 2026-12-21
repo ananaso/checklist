@@ -28,6 +28,18 @@ and addresses out of the repos (the existing READMEs use `example.com`; keep doi
 5. Authelia moves to its own repo (see Workstream E). Recommended and agreed in principle; the user has not yet
    asked for the repo to be created.
 
+## Status (2026-12-21)
+
+- **A. Containerfile:** in progress.
+- **B. Server changes:** done, 1988372 (health endpoint, `healthcheck` command, `no-cache` for the web files).
+- **C. CI and dependency updates:** in progress.
+- **D. Server-side deploy files and docs:** done, 7a3f669 (Quadlet, backup timer, Caddy block, README with the
+  move and rollback); the Authelia files were removed and the README pointed at the gateway in a later commit. The
+  move on the server is pending: the user runs it, once the image is published.
+- **E. Shared gateway repo:** built in `ananaso/home-server-gateway` (f38b221, d930104), and the app repos now
+  point to it. Pending: the user moves Authelia to its container on the server (gateway README, "Moving from the
+  systemd service"), after checklist's own move works.
+
 ## Workstreams
 
 A and B can start now; C needs A; D needs A and B; E is independent. Each should be a separate commit (or PR).

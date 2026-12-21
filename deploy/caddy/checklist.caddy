@@ -1,23 +1,19 @@
-# Caddy site blocks for the checklist web app and its login service.
+# Caddy site block for the checklist web app.
 #
 # Replace example.com with your domain, then add this to your Caddyfile
 # (or `import` it from there) and run `sudo systemctl reload caddy`.
-
-# Authelia's login page. Its own address, so the session cookie can cover the
-# checklist site and any other site you later put behind it.
-auth.example.com {
-	reverse_proxy 127.0.0.1:9091
-}
+#
+# It uses the `(authelia)` snippet from home-server-gateway's
+# caddy/authelia.caddy (https://github.com/ananaso/home-server-gateway),
+# which must be imported first, before this block. That file also holds the
+# login site, auth.example.com.
 
 checklist.example.com {
 	# Icons and the manifest stay public: iOS fetches them for "Add to Home
 	# Screen" without the login cookie. Everything else requires a logged-in
 	# Authelia session.
 	@private not path /manifest.json /favicon.png /icons/*
-	forward_auth @private 127.0.0.1:9091 {
-		uri /api/authz/forward-auth
-		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
-	}
+	import authelia @private
 
 	# The container's health check, for Podman only: it needs no login, so it
 	# isn't passed through even to people who are logged in.

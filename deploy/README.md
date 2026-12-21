@@ -6,7 +6,7 @@ container image, checks it and pushes it to `ghcr.io/ananaso/checklist:main`. Wi
 pass its health check. Nothing is built on the server or copied to it by hand.
 
 ```
-Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9091)
+Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9091; from home-server-gateway)
               │  (only once logged in)
               └── /* ──► checklist container (127.0.0.1:8090) ──► SQLite
                            /api/*  the app's calls and live updates
@@ -17,7 +17,9 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
   when anyone changes something, so you both see the same lists live.
 - The **checklist container** holds the only copy of the data, in `/var/lib/checklist-data/checklist.sqlite` on the
   server. It listens on localhost only and refuses API calls that didn't come through the login.
-- **Authelia** handles logins; Caddy asks it about every request.
+- **Authelia** handles logins; Caddy asks it about every request. It is shared with the server's other apps and
+  set up from the [home-server-gateway](https://github.com/ananaso/home-server-gateway) repository, along with the
+  Caddy snippet (`import authelia`) the checklist site uses.
 - The **Android app** still keeps its own local data (it doesn't use the server yet).
 
 | File | Goes to |
@@ -25,10 +27,7 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
 | `checklist.container` | `/etc/containers/systemd/` |
 | `checklist-backup` | `/usr/local/libexec/checklist-backup` |
 | `checklist-backup.service`, `checklist-backup.timer` | `/etc/systemd/system/` |
-| `caddy/checklist.caddy` | your Caddyfile (paste in or `import`) |
-| `authelia/configuration.yml` | `/etc/authelia/configuration.yml` |
-| `authelia/users.yml.example` | `/etc/authelia/users.yml` (filled in) |
-| `systemd/authelia.service` | `/etc/systemd/system/` |
+| `caddy/checklist.caddy` | your Caddyfile (paste in or `import`), after the gateway's `authelia.caddy` |
 
 Run the commands on the server, from a checkout of this repository, unless a step says otherwise. Replace
 `example.com` with your domain throughout.
@@ -65,7 +64,9 @@ sudo podman pull ghcr.io/ananaso/checklist:main
 
 Do this once, on a server that runs the old `checklist-server.service` (the Dart SDK, `deploy.sh` and
 `/srv/checklist`). On a new server, follow [Setting up a new server](#setting-up-a-new-server) instead. Authelia
-stays as it is.
+keeps running as it is: Caddy's `import authelia` snippet from the gateway points at the same `127.0.0.1:9091`.
+Authelia's own move to a container comes after this one works; the gateway README has the steps ("Moving from the
+systemd service").
 
 The old service ran with `DynamicUser=yes`, so its database is in `/var/lib/private/checklist/` (with
 `/var/lib/checklist` a link to it). It is copied, never moved: until [step 9](#9-clean-up), the old setup is
@@ -137,13 +138,30 @@ sudo ls -lZ /var/lib/checklist-data/   # container_file_t
 
 ### 5. Caddy
 
-In the Caddyfile, replace the `checklist.example.com` block (leave `auth.example.com` as it is) with the one in
-[caddy/checklist.caddy](caddy/checklist.caddy). The `root`, `file_server` and `Cache-Control` lines are gone: the
-container serves the web app and sets its cache headers. Then:
+The checklist block now uses the gateway's `(authelia)` snippet, which lives in its
+[caddy/authelia.caddy](https://github.com/ananaso/home-server-gateway/blob/main/caddy/authelia.caddy) together with
+the `auth.example.com` site. From a checkout of home-server-gateway:
+
+```sh
+sudo install -m 644 caddy/authelia.caddy /etc/caddy/authelia.caddy
+sudoedit /etc/caddy/authelia.caddy   # your domain in place of example.com
+```
+
+Then, in the Caddyfile:
+
+1. **Remove your existing `auth.example.com { ... }` block.** `authelia.caddy` has its own, and two blocks for the
+   same site are an error.
+2. Add `import /etc/caddy/authelia.caddy` after the global options block (if any) and before the sites that use it.
+3. Replace the `checklist.example.com` block with the one in [caddy/checklist.caddy](caddy/checklist.caddy). The
+   `root`, `file_server` and `Cache-Control` lines are gone: the container serves the web app and sets its cache
+   headers.
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
+
+`File to import not found: authelia` means the `import /etc/caddy/authelia.caddy` line is missing or comes after the
+checklist block.
 
 ### 6. Check it in a browser
 
@@ -216,43 +234,19 @@ can stay for another try; remove it before step 3 of that try.
 
 ### 1. DNS
 
-Point `checklist.example.com` and `auth.example.com` at the server, the same way as your other Caddy sites.
+Point `checklist.example.com` at the server, the same way as your other Caddy sites. `auth.example.com` comes with
+the gateway's setup (next step).
 
 ### 2. Authelia
 
-These steps will move to the `home-server-gateway` repository, which will own Authelia for all the apps; this
-section will then become a link to it.
+Authelia and the shared Caddy configuration are set up from the
+[home-server-gateway](https://github.com/ananaso/home-server-gateway) repository: follow its README, "First-time
+setup", if the server does not run it yet. Its configuration already has the one access rule checklist needs, in
+`/etc/authelia-gateway/configuration.yml`:
 
-Download the `linux-arm64` tarball from <https://github.com/authelia/authelia/releases> (tested against v4.39.28)
-and install the binary:
-
-```sh
-tar xzf authelia-v*-linux-arm64.tar.gz authelia
-sudo install -m 755 authelia /usr/local/bin/authelia
-```
-
-Config, secrets and users. They're all root-only except the config, which holds no secrets:
-
-```sh
-sudo mkdir -p /etc/authelia/secrets
-sudo install -m 644 deploy/authelia/configuration.yml /etc/authelia/configuration.yml
-for s in jwt_secret session_secret storage_key; do
-  openssl rand -hex 64 | sudo tee /etc/authelia/secrets/$s >/dev/null
-done
-sudo chmod 600 /etc/authelia/secrets/*
-
-# One password hash per person; paste each into users.yml.
-authelia crypto hash generate argon2
-sudo install -m 600 users.yml /etc/authelia/users.yml
-```
-
-Keep `storage_key` safe: Authelia can't read its database without it.
-
-```sh
-sudo cp deploy/systemd/authelia.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now authelia
-journalctl -u authelia -f   # look for "Startup complete"
+```yaml
+    - domain: 'checklist.example.com'
+      policy: 'one_factor'
 ```
 
 ### 3. Container
@@ -265,8 +259,9 @@ sudo ss -ltnp | grep ':8090 ' || echo "port free"
 sudo install -d -m 700 -o 1910010001 -g 1910010001 /var/lib/checklist-data
 ```
 
-Then [step 4 of the move](#4-container) (the 200, 200, 401 checks), then its [step 5](#5-caddy) with the whole of
-`caddy/checklist.caddy`, and its [step 7](#7-backups) and [step 8](#8-automatic-updates).
+Then [step 4 of the move](#4-container) (the 200, 200, 401 checks), then its [step 5](#5-caddy), of which only the
+checklist block is left to add: the gateway's setup has already installed and imported `authelia.caddy`, with the
+`auth.example.com` site. Then its [step 7](#7-backups) and [step 8](#8-automatic-updates).
 
 Open `https://checklist.example.com`. You should be sent to the Authelia login page, then back to an empty checklist
 app.
@@ -353,8 +348,9 @@ See the [root README](../README.md#local-development).
 
 The server refused its calls. `sudo journalctl -u checklist -n 50 --no-pager` and the browser's network tab:
 
-- `401`: the request reached the server without a login. Check that the `forward_auth` block includes
-  `copy_headers Remote-User`.
+- `401`: the request reached the server without a login. Check that the checklist block has
+  `import authelia @private` and that `/etc/caddy/authelia.caddy` is the gateway's current one (its `copy_headers`
+  include `Remote-User`).
 - `502`: the container isn't running (`systemctl status checklist`).
 
 ### The container doesn't start, or is unhealthy
@@ -381,12 +377,11 @@ the path changed); "Permission denied" means `/var/lib/checklist-backup` isn't o
 
 ### Login loop or 403 from Caddy
 
-`journalctl -u authelia`. Check that the domain in the `access_control` rule matches the site exactly.
+`journalctl -u authelia`. Check that the domain in the `access_control` rule matches the site exactly. More in the
+[gateway README's troubleshooting](https://github.com/ananaso/home-server-gateway#troubleshooting).
 
-### Locked out
+### Locked out, or forgot a password
 
-Five wrong passwords bans the account for an hour (`regulation` in the Authelia config).
-
-### Forgot a password
-
-Generate a new hash, edit `/etc/authelia/users.yml`, `sudo systemctl restart authelia`.
+See the [gateway README, "Users and passwords"](https://github.com/ananaso/home-server-gateway#users-and-passwords).
+The users file is `/etc/authelia-gateway/users.yml` (`/etc/authelia/users.yml` until Authelia has moved to its
+container).

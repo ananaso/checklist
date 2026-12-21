@@ -13,7 +13,9 @@ Create checklists to help you remember things you need to do, repeatedly
 - `Containerfile`: one image holding the compiled server and the Flutter web
   build, published to `ghcr.io/ananaso/checklist` by the `image` workflow.
 - `deploy/`: hosting on the home server (the Podman Quadlet unit, nightly
-  backup, Caddy, Authelia login); see [deploy/README.md](deploy/README.md).
+  backup, Caddy site block); see [deploy/README.md](deploy/README.md). The
+  Authelia login comes from
+  [home-server-gateway](https://github.com/ananaso/home-server-gateway).
   Merging to `main` deploys: the server pulls the new image by itself.
 
 On Android the app keeps its data on the phone (`flutter run`,
