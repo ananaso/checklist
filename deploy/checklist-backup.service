@@ -7,6 +7,8 @@ Type=oneshot
 # has no account on the server.
 ExecStart=/usr/bin/setpriv --reuid=1910010001 --regid=1910010001 --clear-groups /usr/local/libexec/checklist-backup
 UMask=0077
+# the user has no home directory, and sqlite3 warns unless HOME names one, existing or not
+Environment=HOME=/nonexistent
 # Environment=KEEP_DAYS=30
 
 # it reads the database and writes the backup folder, and nothing else
