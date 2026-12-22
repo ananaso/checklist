@@ -5,7 +5,7 @@ Three tools, from "what does a real phone see" to "did my change help":
 | Tool | Answers | Where |
 | --- | --- | --- |
 | **Performance screen** | What is slow for real, on a real phone, over the real network and login? | In the app: ⋮ → **Performance…** |
-| **Server timing** | How much of each call is the server, and how much is everything else? | Built in; shown on the screen, and `journalctl -u checklist-server` |
+| **Server timing** | How much of each call is the server, and how much is everything else? | Built in; shown on the screen, and `journalctl -u checklist` |
 | **`bench.js`** | Did a change make things faster or slower? Repeatable, on one machine. | `node tool/perf/bench.js` |
 
 ## 1. On a phone (the real numbers)
@@ -15,7 +15,7 @@ Three tools, from "what does a real phone see" to "did my change help":
 3. Back on the Performance screen, tap the refresh icon.
 4. Either read it off the screen, or **Copy** it and paste it to whoever is
    helping, or **Send to server**; it lands in the server log:
-   `journalctl -u checklist-server | grep perf-report`.
+   `journalctl -u checklist | grep perf-report`.
 
 For the **page load** figures, reload the app first and *don't* press Reset:
 Reset clears calls and frames but keeps the startup timings.

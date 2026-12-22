@@ -1,0 +1,9 @@
+[Unit]
+Description=Network for the checklist container alone
+
+# The server trusts the user name it is sent, so only Caddy, through the published port, may reach it.
+# Why strict, and not another kind of network: docs/decisions/0001-isolated-container-network.md
+[Network]
+Options=isolate=strict
+# nothing here looks up other containers by name
+DisableDNS=true

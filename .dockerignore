@@ -1,0 +1,15 @@
+# Only what the Containerfile copies; Android, deploy files and local build output stay out
+*
+!pubspec.yaml
+!pubspec.lock
+!analysis_options.yaml
+!lib/
+!web/
+!packages/
+!server/
+!tool/fetch_fallback_fonts.sh
+!tool/fallback_fonts.sha256
+**/.dart_tool
+**/build
+**/.flutter-plugins-dependencies
+**/*.sqlite*

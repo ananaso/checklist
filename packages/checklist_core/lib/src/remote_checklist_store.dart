@@ -240,12 +240,7 @@ class RemoteChecklistStore implements ChecklistStore {
         do {
           stale = false;
           RpcSample? sample;
-          final result = await _call(
-            method,
-            args,
-            cause,
-            (s) => sample = s,
-          );
+          final result = await _call(method, args, cause, (s) => sample = s);
           final encoded = jsonEncode(result);
           if (controller.isClosed || encoded == last) {
             sample?.changed = false;

@@ -1,0 +1,49 @@
+[Unit]
+Description=Checklist server and web app
+
+[Container]
+Image=ghcr.io/ananaso/checklist:main
+ContainerName=checklist
+# loopback only: Caddy is the single way in, and the server trusts the user name Caddy passes on
+PublishPort=127.0.0.1:8090:8080
+# its own isolated network: on the default one, any other container could reach port 8080 directly and claim to be
+# any user
+Network=checklist.network
+
+# A fixed, otherwise unused range of users on the server, so that the database's owner is known: the image's user
+# (10001) is 1910010001 on the server. The backup (checklist-backup.service) runs as that user too. cycling-training
+# uses 1900000000; UserNS=auto takes its users from the `containers` range, above both.
+UIDMap=0:1910000000:65536
+GIDMap=0:1910000000:65536
+# the database (README: Moving the server to the image); Z: only this container uses it
+Volume=/var/lib/checklist-data:/var/lib/checklist:Z
+
+# least privilege: nothing writable but the database and a small /tmp (SQLite's temporary files)
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp:size=16m
+# a ceiling: the Dart VM runs a few threads, and each counts
+PidsLimit=128
+
+# the image is public: no sign-in needed to pull it
+AutoUpdate=registry
+
+# "started" means "healthy", so an update that fails this is rolled back. It also opens the database.
+HealthCmd=/app/bin/server healthcheck
+HealthInterval=10s
+HealthRetries=3
+HealthOnFailure=kill
+Notify=healthy
+
+# SIGTERM closes the database cleanly (it is in WAL mode); this is how long it gets before SIGKILL
+StopTimeout=20
+
+[Service]
+Restart=always
+# a ceiling, well above what it uses (check with `sudo podman stats --no-stream checklist`)
+MemoryMax=256M
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
