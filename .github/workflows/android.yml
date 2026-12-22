@@ -43,7 +43,7 @@ jobs:
       # without android/key.properties Gradle signs with a throwaway debug key, which the next job replaces
       - name: Build
         run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export JAVA_HOME="$JAVA_HOME_25_X64"
           # Android refuses to install a lower build number over a higher one, and the run number only goes up
           flutter build apk --release --build-number "$GITHUB_RUN_NUMBER"
       - name: Read the version
