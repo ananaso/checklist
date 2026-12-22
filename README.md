@@ -55,3 +55,25 @@ The image requires a login (the `Remote-User` header Caddy adds), so a
 browser pointed at it gets 401s from the API; use the `dart run` command above
 to click around. `.github/smoke-test.sh checklist` runs CI's checks of a built
 image (with Docker).
+
+## Android releases
+
+Run the `android release` workflow on `main` (Actions > android release > Run
+workflow). It builds the release APK, signs it and publishes it as a GitHub
+release; open that release on the phone to download and install it. The build
+number is the workflow's run number, so each release installs over the last.
+The repository is public, so the APKs are too.
+
+It needs four Actions secrets (Settings > Secrets and variables > Actions):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the keystore file, from `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | `storePassword` in `android/key.properties` |
+| `ANDROID_KEY_ALIAS` | `keyAlias` in `android/key.properties` |
+| `ANDROID_KEY_PASSWORD` | `keyPassword` in `android/key.properties` |
+
+Use the keystore that signed the app already on the phone, and keep a backup of
+it: Android refuses an update signed with another key, and uninstalling the app
+to get past that deletes its checklists. The run's summary shows the
+certificate the APK was signed with.

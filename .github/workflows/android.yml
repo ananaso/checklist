@@ -1,0 +1,74 @@
+name: android release
+
+# Builds the signed release APK and publishes it as a GitHub release, to download and install on the phone.
+# Started by hand: Actions > android release > Run workflow. See "Android releases" in the README for the secrets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04 # x64: Google publishes the Android SDK's Linux tools for x64 only
+    timeout-minutes: 45
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # Gradle falls back to the debug key without key.properties, and Android would refuse that APK as an update
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::The secret for $name is not set, see the README"; exit 1; }
+          done
+          umask 077
+          base64 --decode <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+          # a backslash is an escape character in a .properties file
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/release.jks"
+            printf 'storePassword=%s\n' "${STORE_PASSWORD//\\/\\\\}"
+            printf 'keyAlias=%s\n' "${KEY_ALIAS//\\/\\\\}"
+            printf 'keyPassword=%s\n' "${KEY_PASSWORD//\\/\\\\}"
+          } > android/key.properties
+      # the release the Containerfile pins, so the phone and the web app are built with the same Flutter
+      - name: Install Flutter
+        run: |
+          version="$(sed -n 's/^ARG FLUTTER_VERSION=//p' Containerfile)"
+          commit="$(sed -n 's/^ARG FLUTTER_COMMIT=//p' Containerfile)"
+          git clone --quiet --depth 1 --branch "$version" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$commit"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          flutter --disable-analytics
+          flutter pub get --enforce-lockfile
+          # Android refuses to install a lower build number over a higher one, and the run number only goes up
+          flutter build apk --release --build-number "$GITHUB_RUN_NUMBER"
+      - name: Check the signature
+        run: |
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)"
+          name="checklist-$version-$GITHUB_RUN_NUMBER.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/$name"
+          gh release create "android-$version-$GITHUB_RUN_NUMBER" "$RUNNER_TEMP/$name" --target "$GITHUB_SHA" \
+            --title "Android $version ($GITHUB_RUN_NUMBER)" --generate-notes
