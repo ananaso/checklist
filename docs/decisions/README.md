@@ -1,0 +1,7 @@
+# Architecture decisions
+
+Decisions whose reasons the code cannot show: what was chosen, why, and what was rejected. To change one of these, add
+a note to the file saying what replaced it and why, and change its status to "Superseded by" the new decision, rather
+than rewriting its reasons.
+
+- [0001 Isolated container network](0001-isolated-container-network.md)

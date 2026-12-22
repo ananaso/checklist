@@ -2,8 +2,7 @@
 Description=Network for the checklist container alone
 
 # The server trusts the user name it is sent, so only Caddy, through the published port, may reach it.
-# isolate=strict is what blocks other containers: a separate network without it, or with isolate=true, can still be
-# reached from Podman's default network. (Pasta is not an option: Podman refuses it for containers run by root.)
+# Why strict, and not another kind of network: docs/decisions/0001-isolated-container-network.md
 [Network]
 Options=isolate=strict
 # nothing here looks up other containers by name
