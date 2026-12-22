@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:checklist/app.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,6 +47,9 @@ class _ChecklistViewState extends State<ChecklistView> {
 
   List<ChecklistSection>? _sections;
   Set<int>? _checked;
+
+  /// Why loading failed, if it did before both had arrived.
+  Object? _error;
   List<_Row> _rows = const [];
 
   @override
@@ -68,15 +72,19 @@ class _ChecklistViewState extends State<ChecklistView> {
           _sections = sections;
           _rows = _buildRows();
         });
-      }),
+      }, onError: _showError),
     );
     _subscriptions.add(
       _database.watchCheckedItemIds(id).listen((checked) {
         if (setEquals(checked, _checked)) return;
         _checkedCache[id] = checked;
         if (mounted) setState(() => _checked = checked);
-      }),
+      }, onError: _showError),
     );
+  }
+
+  void _showError(Object error) {
+    if (mounted) setState(() => _error = error);
   }
 
   void _rememberOffset() {
@@ -116,6 +124,7 @@ class _ChecklistViewState extends State<ChecklistView> {
     // Wait for both, so items never flash unchecked before the checks arrive.
     final checked = _checked;
     if (_sections == null || checked == null) {
+      if (_error case final error?) return LoadError(error: error);
       return const Center(child: CircularProgressIndicator());
     }
     return ListView.builder(

@@ -20,7 +20,8 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
 - **Authelia** handles logins; Caddy asks it about every request. It is shared with the server's other apps and
   set up from the [home-server-gateway](https://github.com/ananaso/home-server-gateway) repository, along with the
   Caddy snippet (`import authelia`) the checklist site uses.
-- The **Android app** still keeps its own local data (it doesn't use the server yet).
+- The **Android app** uses the server too, and like the web app keeps no lists of its own. It logs in through the
+  same Authelia page.
 
 | File | Goes to |
 | --- | --- |
@@ -269,11 +270,15 @@ app.
 
 ### 4. Bring over your Android checklists
 
-1. In the Android app: ⋮ → **Export**, and save the file.
-2. Get the file to a computer or phone that can open the web app.
-3. In the web app: ⋮ → **Import**, choose the file, confirm **Replace**.
+Only for a phone whose app kept its own lists (versions before 2.0.0). Install the new release over the old app;
+uninstalling it first would delete the lists.
 
-Import replaces everything on the server, so do it before you both start adding lists.
+1. In the Android app, before connecting: **Export checklists on this phone**, and save the file.
+2. Enter `checklist.example.com`, and log in with **Remember me** ticked.
+3. ⋮ → **Import**, choose the file, confirm **Replace**.
+
+Import replaces everything on the server, so do it before you both start adding lists. If the server already has
+lists you want to keep, don't import: it can't merge them.
 
 ### 5. On each phone
 
@@ -285,8 +290,9 @@ Import replaces everything on the server, so do it before you both start adding 
 
 ## Updating
 
-The image updates itself, server and web app together, so the app never talks to an older server. Reload the app
-to see a new version. To update at once rather than within the hour: `sudo podman auto-update`.
+The image updates itself, server and web app together, so the web app never talks to an older server. Reload it
+to see a new version. The Android app is updated by installing a new release; it needs the same major version as the
+server ([Versions](../README.md#versions)). To update at once rather than within the hour: `sudo podman auto-update`.
 
 When a change touches the files in `deploy/`, pull the checkout, repeat the `cp` or `install` commands for the
 changed files and run `sudo systemctl daemon-reload` (and `sudo systemctl restart checklist` for

@@ -26,6 +26,10 @@ class RemoteStoreException implements Exception {
 /// reports a change (from this client or another one) over its events
 /// WebSocket, so everyone sees the same lists live.
 class RemoteChecklistStore implements ChecklistStore {
+  /// How long a call may take before it counts as failed, so a bad connection
+  /// shows an error rather than waiting forever.
+  static const _callTimeout = Duration(seconds: 30);
+
   /// Talks to the server's API at [apiBase], e.g. `https://host/api/`.
   ///
   /// [onUnauthorized] runs when the server (or the login proxy in front of
@@ -68,6 +72,13 @@ class RemoteChecklistStore implements ChecklistStore {
   static Uri _webSocketUri(Uri uri) =>
       uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws');
 
+  /// The server's version, or null if it's too old to report one. Also a
+  /// cheap way to find out whether the server is reachable and lets us in.
+  Future<String?> serverVersion() async => switch (await _call('ping')) {
+    {'version': final String version} => version,
+    _ => null,
+  };
+
   /// Fetches everything being watched again, and reconnects the events
   /// socket right away if it's down. The app calls this when it comes back
   /// to the foreground, since phones drop sockets of backgrounded apps.
@@ -103,20 +114,25 @@ class RemoteChecklistStore implements ChecklistStore {
     final startMs = perf?.now() ?? 0;
     final http.Response response;
     try {
-      response = await _client.post(
-        _rpcUri,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          // Makes the login proxy answer 401 rather than redirect to its
-          // login page, which a script can't follow.
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: requestBody,
-      );
+      response = await _client
+          .post(
+            _rpcUri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              // Makes the login proxy answer 401 rather than redirect to its
+              // login page, which a script can't follow.
+              'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: requestBody,
+          )
+          .timeout(_callTimeout);
     } on http.ClientException catch (error) {
       _record(method, fetchCause, startMs, requestBody, null, onSample);
       throw RemoteStoreException('Can\'t reach the server: ${error.message}');
+    } on TimeoutException {
+      _record(method, fetchCause, startMs, requestBody, null, onSample);
+      throw const RemoteStoreException('The server took too long to answer');
     }
     final sample = _record(
       method,

@@ -44,10 +44,12 @@ RUN dart build cli --target bin/server.dart --output /out
 # is the last stage); CI runs them first with `docker build --target check --output type=cacheonly .`.
 FROM web AS check
 COPY server/ server/
+COPY test/ test/
 RUN cd packages/checklist_core && dart pub get --enforce-lockfile
 RUN cd server && dart pub get --enforce-lockfile
 RUN flutter analyze --fatal-infos \
- && dart format --output=none --set-exit-if-changed lib packages server \
+ && dart format --output=none --set-exit-if-changed lib test packages server \
+ && flutter test \
  && cd packages/checklist_core && dart test \
  && cd ../../server && dart test
 
