@@ -3,10 +3,9 @@ Description=Back up the checklist database
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/checklist-backup
-# the container's user (see checklist.container), which owns the database
-User=1910010001
-Group=1910010001
+# as the container's user (see checklist.container), which owns the database. Not User=: systemd refuses a number that
+# has no account on the server.
+ExecStart=/usr/bin/setpriv --reuid=1910010001 --regid=1910010001 --clear-groups /usr/local/libexec/checklist-backup
 UMask=0077
 # Environment=KEEP_DAYS=30
 
