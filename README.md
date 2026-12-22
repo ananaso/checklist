@@ -18,8 +18,9 @@ Create checklists to help you remember things you need to do, repeatedly
   [home-server-gateway](https://github.com/ananaso/home-server-gateway).
   Merging to `main` deploys: the server pulls the new image by itself.
 
-On Android the app keeps its data on the phone (`flutter run`,
-`flutter build apk`). On the web it calls the server, so everyone logged in
+On Android the app keeps its data on the phone. Build it locally in debug mode
+(`flutter run`, `flutter build apk --debug`): a debug build installs alongside
+the release app. Release APKs come from [CI](#android-releases). On the web it calls the server, so everyone logged in
 shares the same checklists, live.
 
 ## Local development
@@ -64,16 +65,22 @@ release; open that release on the phone to download and install it. The build
 number is the workflow's run number, so each release installs over the last.
 The repository is public, so the APKs are too.
 
-It needs four Actions secrets (Settings > Secrets and variables > Actions):
+### Setup
 
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | the keystore file, from `base64 -w0 release.jks` |
-| `ANDROID_KEYSTORE_PASSWORD` | `storePassword` in `android/key.properties` |
-| `ANDROID_KEY_ALIAS` | `keyAlias` in `android/key.properties` |
-| `ANDROID_KEY_PASSWORD` | `keyPassword` in `android/key.properties` |
+In Settings > Environments, create an environment named `android-release`.
+Under "Deployment branches and tags", choose "Selected branches and tags" and
+add only `main`. Then add these to that environment. Do not store them as
+repository secrets, which a workflow on any branch can read.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | secret | the keystore file, from `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | secret | the keystore's password |
+| `ANDROID_KEY_ALIAS` | secret | the key's alias |
+| `ANDROID_KEY_PASSWORD` | secret | the key's password |
+| `ANDROID_CERT_SHA256` | variable | the certificate's `SHA256` line from `keytool -list -v -keystore release.jks` |
 
 Use the keystore that signed the app already on the phone, and keep a backup of
 it: Android refuses an update signed with another key, and uninstalling the app
-to get past that deletes its checklists. The run's summary shows the
-certificate the APK was signed with.
+to get past that deletes its checklists. The workflow publishes nothing unless
+the APK is signed with the `ANDROID_CERT_SHA256` certificate.

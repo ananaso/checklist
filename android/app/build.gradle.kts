@@ -6,10 +6,18 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val keystorePropertiesFile = rootProject.file("key.properties")
+// The release workflow passes the key in environment variables, which keep any
+// character of a password as it is. Otherwise it comes from android/key.properties.
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
-        keystorePropertiesFile.inputStream().use { load(it) }
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val propertiesFile = rootProject.file("key.properties")
+    if (keystorePath != null) {
+        setProperty("storeFile", keystorePath)
+        setProperty("storePassword", System.getenv("ANDROID_KEYSTORE_PASSWORD"))
+        setProperty("keyAlias", System.getenv("ANDROID_KEY_ALIAS"))
+        setProperty("keyPassword", System.getenv("ANDROID_KEY_PASSWORD"))
+    } else if (propertiesFile.exists()) {
+        propertiesFile.inputStream().use { load(it) }
     }
 }
 
@@ -35,7 +43,7 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (!keystoreProperties.isEmpty) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -67,8 +75,8 @@ android {
         }
         release {
             resValue("string", "app_name", "checklist")
-            // Falls back to the debug key when android/key.properties is
-            // missing, so release builds still work on a fresh checkout.
+            // Falls back to the debug key when there is no release key, so
+            // release builds still work on a fresh checkout.
             signingConfig = signingConfigs.findByName("release")
                 ?: signingConfigs.getByName("debug")
         }
