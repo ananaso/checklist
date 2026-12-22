@@ -1,5 +1,5 @@
-/// Forgets the login and the server. Provided only where the user picks the
-/// server, which the web app doesn't.
+/// Forgets the login and shows the login page again. Provided only by the
+/// Android app.
 class LogOut {
   const LogOut(this.call);
 

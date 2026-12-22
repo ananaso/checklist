@@ -124,6 +124,14 @@ class _ConnectedState extends State<_Connected> {
     });
   }
 
+  /// Forgets the login, keeping the server.
+  Future<void> _logOut() async {
+    await widget.session.clear();
+    if (!mounted) return;
+    _navigator.currentState?.popUntil((route) => route.isFirst);
+    await _logIn();
+  }
+
   /// Shows the login page, once however many calls were refused.
   Future<void> _logIn() async {
     if (_loggingIn) return;
@@ -157,7 +165,7 @@ class _ConnectedState extends State<_Connected> {
     return MultiProvider(
       providers: [
         Provider<ChecklistStore>.value(value: _store),
-        Provider<LogOut>.value(value: LogOut(widget.onDisconnect)),
+        Provider<LogOut>.value(value: LogOut(_logOut)),
       ],
       child: RefreshOnResume(
         onResume: _checkVersion,

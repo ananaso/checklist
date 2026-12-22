@@ -24,7 +24,7 @@ same checklists, live. Neither works offline yet
 
 On first start the Android app asks for the server's address (`https` only),
 then shows its login page. Tick **Remember me** to stay logged in. ⋮ → **Log
-out** forgets the login and the address. Build the app locally in debug mode
+out** returns to that page, which also has **Change server**. Build the app locally in debug mode
 (`flutter run`, `flutter build apk --debug`): a debug build installs alongside
 the release app. Release APKs come from [CI](#android-releases).
 

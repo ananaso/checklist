@@ -91,14 +91,11 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                error == null
-                    ? 'Tick "Remember me" to stay logged in.'
-                    : "Can't load the page: $error",
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text("Can't load the page: $error"),
               ),
-            ),
             Expanded(child: WebViewWidget(controller: _controller)),
           ],
         ),
