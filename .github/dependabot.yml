@@ -6,10 +6,12 @@ updates:
     # The app and server resolve checklist_core's constraints into their own lockfiles, so raising one there fails
     # their `pub get --enforce-lockfile`. Raise a constraint only when the new version falls outside it.
     versioning-strategy: increase-if-necessary
-    # One pull request for drift across the three folders, so they stay on the same version.
+    # One pull request for all minor and patch updates across the three folders, so that packages they share, like
+    # drift, stay on the same version. Major updates still come one by one.
     groups:
-      drift:
-        patterns: [drift, drift_dev]
+      pub-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
