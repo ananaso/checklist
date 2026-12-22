@@ -24,7 +24,7 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
 
 | File | Goes to |
 | --- | --- |
-| `checklist.container` | `/etc/containers/systemd/` |
+| `checklist.container`, `checklist.network` | `/etc/containers/systemd/` |
 | `checklist-backup` | `/usr/local/libexec/checklist-backup` |
 | `checklist-backup.service`, `checklist-backup.timer` | `/etc/systemd/system/` |
 | `caddy/checklist.caddy` | your Caddyfile (paste in or `import`), after the gateway's `authelia.caddy` |
@@ -49,9 +49,6 @@ sudo systemctl enable --now podman-auto-update.timer
 ```
 
 And `sqlite3`, for the backups: `sudo dnf install -y sqlite`.
-
-And `passt`, for the container's own network (`Network=pasta`, so no other container can reach the server around
-Caddy): `rpm -q passt || sudo dnf install -y passt`.
 
 ## The image
 
@@ -125,7 +122,7 @@ for the container when it starts.
 ### 4. Container
 
 ```sh
-sudo cp deploy/checklist.container /etc/containers/systemd/
+sudo cp deploy/checklist.container deploy/checklist.network /etc/containers/systemd/
 sudo systemctl daemon-reload
 sudo systemctl start checklist
 sudo podman healthcheck run checklist && echo healthy
@@ -133,6 +130,7 @@ curl -i http://127.0.0.1:8090/healthz                                           
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/                    # 200: the web app
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8090/api/rpc     # 401: no user name
 sudo ls -lZ /var/lib/checklist-data/   # container_file_t
+sudo podman network inspect systemd-checklist --format '{{.Options.isolate}}'       # strict: no other container gets in
 ```
 
 `systemctl start` returns once the container is healthy. If it fails, see
@@ -222,7 +220,7 @@ the app's ⋮ → **Export** first, and ⋮ → **Import** (**Replace**) after r
 
 ```sh
 sudo systemctl stop checklist
-sudo rm /etc/containers/systemd/checklist.container
+sudo rm /etc/containers/systemd/checklist.container /etc/containers/systemd/checklist.network
 sudo systemctl daemon-reload
 sudo cp /etc/caddy/Caddyfile.before-container /etc/caddy/Caddyfile
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
