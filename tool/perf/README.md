@@ -23,7 +23,8 @@ counted. Summaries go up every few minutes and when you leave the app.
 
 ## Slowdowns
 
-Each device is compared with itself: the last 7 days against the 28 before. A
+Each device is compared with itself: the last 7 days against the 28 days of use
+before them, so a break from the app doesn't lose what was normal. A
 timing is flagged when its 75th percentile is at least 30% and 50 ms worse
 (slow frames: the share doubled and passed 5%), given enough samples on at
 least three days. It stays flagged against the old normal until it recovers.
@@ -31,11 +32,12 @@ If the new speed is fine (a list simply got long), tap **Got it**: that becomes
 the normal, and the dot returns only if it gets slower again.
 
 So a new phone, or a new server, needs a couple of weeks of use before it can
-be judged. The numbers are first guesses; they're in
+be judged, and one used on fewer than three days a week isn't judged at all. The numbers are first guesses; they're in
 `server/lib/perf_analysis.dart`.
 
 The history is `perf.sqlite` beside the database (`--perf-database`), kept 90
-days and not backed up.
+days and not backed up, so after about three months without use it starts
+over.
 
 ## This session
 

@@ -434,9 +434,7 @@ class PerfStore {
             'platform': platform,
             'metric': metric,
             'recent': figures(between(recentFrom, end)),
-            'before': figures(
-              between(recentFrom.subtract(Rules.baseline), recentFrom),
-            ),
+            'before': figures(Totals(baselineOf(all, recentFrom))),
             'weeks': [
               for (var week = _trendWeeks - 1; week >= 0; week--)
                 () {

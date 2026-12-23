@@ -122,12 +122,33 @@ void main() {
     expect(findings.closed, hasLength(1));
   });
 
-  test('so does long disuse, but not a quiet week', () {
+  test('it stays open through a break, until its timings are gone', () {
     expect(
-      analyze(days(20, 10, 500), now: now, open: [open(200)]).ongoing,
+      analyze(days(80, 60, 500), now: now, open: [open(200)]).ongoing,
       hasLength(1),
     );
     expect(analyze([], now: now, open: [open(200)]).closed, hasLength(1));
+  });
+
+  test('a break from the app leaves the old normal to compare with', () {
+    for (final gap in [14, 35, 70]) {
+      expect(
+        opened([...days(gap + 20, gap, 200), ...days(3, 0, 600)]),
+        hasLength(1),
+        reason: 'after $gap days',
+      );
+    }
+  });
+
+  test('normal is the last 28 days of use, not everything kept', () {
+    // Slow long ago, then quick for 28 days of use, then slow again.
+    final slowdown = opened([
+      ...days(80, 60, 600, version: '0.9.0'),
+      ...days(40, 13, 200),
+      ...days(6, 0, 600, version: '1.1.0'),
+    ]).single;
+    expect(slowdown.baseline, closeTo(200, 15));
+    expect(slowdown.version, '1.1.0');
   });
 
   test('an accepted speed becomes the normal one', () {

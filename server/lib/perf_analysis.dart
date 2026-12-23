@@ -7,9 +7,11 @@ import 'package:checklist_core/checklist_core.dart';
 /// The numbers the rules turn on. These are first guesses, to tune once there
 /// are a few weeks of real data.
 abstract final class Rules {
-  /// What "now" means, and how far back before it counts as normal.
+  /// What "now" means, and how many days before it count as normal. These are
+  /// days the app was used, however long ago, so that a break from it doesn't
+  /// leave nothing to compare with.
   static const recent = Duration(days: 7);
-  static const baseline = Duration(days: 28);
+  static const baselineDays = 28;
 
   /// A timing is slower when its 75th percentile is this much worse, in both
   /// ratio and milliseconds.
@@ -78,6 +80,19 @@ class Observation {
 
 bool isFrames(String metric) => metric.startsWith('frames');
 
+int _day(Observation o) =>
+    o.at.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+
+/// What was normal before [end]: everything from the last [Rules.baselineDays]
+/// days with any of [observations].
+List<Observation> baselineOf(Iterable<Observation> observations, DateTime end) {
+  final earlier = observations.where((o) => o.at.isBefore(end)).toList();
+  final days = earlier.map(_day).toSet().toList()..sort();
+  if (days.length <= Rules.baselineDays) return earlier;
+  final first = days[days.length - Rules.baselineDays];
+  return earlier.where((o) => _day(o) >= first).toList();
+}
+
 /// Observations added together.
 class Totals {
   Totals(Iterable<Observation> observations) {
@@ -87,7 +102,7 @@ class Totals {
       total.merge(o.total);
       server.merge(o.server);
       network.merge(o.network);
-      days.add(o.at.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay);
+      days.add(_day(o));
     }
   }
 
@@ -164,7 +179,7 @@ class Findings {
 }
 
 /// Compares each device with itself: the last [Rules.recent] against the
-/// [Rules.baseline] before it. [open] are the slowdowns found earlier and
+/// [Rules.baselineDays] days of use before it. [open] are the slowdowns found earlier and
 /// still going, and [accepted] is keyed by device and metric.
 Findings analyze(
   Iterable<Observation> observations, {
@@ -178,7 +193,6 @@ Findings analyze(
   }
   final stillOpen = {for (final s in open) (s.device, s.metric): s};
   final recentFrom = now.subtract(Rules.recent);
-  final baselineFrom = recentFrom.subtract(Rules.baseline);
   final findings = Findings();
 
   for (final key in {...series.keys, ...stillOpen.keys}) {
@@ -190,8 +204,8 @@ Findings analyze(
     final recent = Totals(all.where((o) => !o.at.isBefore(recentFrom)));
 
     if (stillOpen[key] case final slowdown?) {
-      if (!all.any((o) => !o.at.isBefore(baselineFrom))) {
-        // Not used in weeks: nothing to say about it any more.
+      if (all.isEmpty) {
+        // Unused for so long that its timings are gone.
         findings.closed.add(slowdown);
         continue;
       }
@@ -208,14 +222,11 @@ Findings analyze(
       continue;
     }
     final acceptance = accepted[key];
-    final earlier = Totals(
-      all.where(
-        (o) =>
-            o.at.isBefore(recentFrom) &&
-            !o.at.isBefore(baselineFrom) &&
-            (acceptance == null || o.at.isAfter(acceptance.at)),
-      ),
+    final normal = baselineOf(
+      all.where((o) => acceptance == null || o.at.isAfter(acceptance.at)),
+      recentFrom,
     );
+    final earlier = Totals(normal);
     final double before;
     if (earlier.count >= minBaseline && earlier.days.length >= Rules.minDays) {
       before = earlier.value(metric);
@@ -227,7 +238,13 @@ Findings analyze(
     final current = recent.value(metric);
     if (!isSlower(metric, current, before)) continue;
 
-    final (version, serverBuild) = _firstSlowVersion(metric, all, before);
+    // Not from further back than what it's compared with.
+    final from = normal.isEmpty ? recentFrom : normal.first.at;
+    final (version, serverBuild) = _firstSlowVersion(
+      metric,
+      all.where((o) => !o.at.isBefore(from)).toList(),
+      before,
+    );
     findings.opened.add(
       Slowdown(
         device: all.last.device,
