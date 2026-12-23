@@ -279,7 +279,10 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
                 ),
                 child: SlowdownDot(
                   show: slow,
-                  child: const Text('Performance…'),
+                  child: const Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: Text('Performance…'),
+                  ),
                 ),
               ),
             ],

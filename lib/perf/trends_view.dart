@@ -144,9 +144,9 @@ class _TrendRow extends StatelessWidget {
     if (metric.startsWith('frames')) {
       return metricValue(metric, figures['share']);
     }
-    return 'typical ${metricValue(metric, figures['p50'])}, '
-        'slow ${metricValue(metric, figures['p75'])}, '
-        'worst ${metricValue(metric, figures['p95'])}';
+    return 'p50 ${metricValue(metric, figures['p50'])} · '
+        'p75 ${metricValue(metric, figures['p75'])} · '
+        'p95 ${metricValue(metric, figures['p95'])}';
   }
 
   @override
