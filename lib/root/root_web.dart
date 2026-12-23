@@ -20,7 +20,7 @@ class ChecklistRoot extends StatelessWidget {
         perf: perf,
       ),
       dispose: (context, store) => store.close(),
-      child: const PerfUpload(child: RefreshOnResume(child: ChecklistApp())),
+      child: const PerfSync(child: RefreshOnResume(child: ChecklistApp())),
     );
   }
 }

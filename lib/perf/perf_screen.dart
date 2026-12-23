@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import 'history.dart';
 import 'perf.dart';
+import 'trends_view.dart';
 
-/// Shows what the app has measured since it started (or since Reset), in the
-/// order of what's usually slow: loading the page, then calls, then drawing.
-/// Reachable from the home screen's menu, so it works on a phone.
+/// Shows what the server has worked out from everyone's timings (slowdowns,
+/// then trends), and below that what this app has measured since it started
+/// (or since Reset), in the order of what's usually slow: loading, then calls,
+/// then drawing. Reachable from the home screen's menu.
 class PerfScreen extends StatefulWidget {
   const PerfScreen({super.key});
 
@@ -18,11 +22,25 @@ class PerfScreen extends StatefulWidget {
 class _PerfScreenState extends State<PerfScreen> {
   late Map<String, Object?> _report = _collect();
 
+  @override
+  void initState() {
+    super.initState();
+    context.read<PerfHistory?>()?.refresh(force: true);
+  }
+
   static Map<String, Object?> _collect() =>
       jsonDecode(reportJson()) as Map<String, Object?>;
 
   void _message(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _accept(PerfHistory history, int id) async {
+    try {
+      await history.acknowledge(id);
+    } catch (error) {
+      if (mounted) _message('Failed: $error');
+    }
+  }
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: reportJson(pretty: true)));
@@ -32,6 +50,8 @@ class _PerfScreenState extends State<PerfScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final history = context.watch<PerfHistory?>();
+    final heading = Theme.of(context).textTheme.titleLarge;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Performance'),
@@ -39,13 +59,32 @@ class _PerfScreenState extends State<PerfScreen> {
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
-            onPressed: () => setState(() => _report = _collect()),
+            onPressed: () {
+              history?.refresh(force: true);
+              setState(() => _report = _collect());
+            },
           ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (history != null) ...[
+            for (final slowdown in history.slowdowns)
+              SlowdownCard(
+                slowdown: slowdown,
+                onAccept: () => _accept(history, slowdown.id),
+              ),
+            Text('Trends', style: heading),
+            if (history.error != null)
+              Text('${history.error}')
+            else if (history.trends.isEmpty)
+              const Text('Nothing from the server yet.'),
+            TrendList(trends: history.trends),
+            const Divider(height: 32),
+          ],
+          Text('This session', style: heading),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             children: [

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'history.dart';
 import 'perf.dart';
 import 'platform.dart';
 
@@ -124,20 +125,25 @@ class PerfUploader {
   }
 }
 
-/// Uploads timings while [child] is shown: every few minutes, and as the app
-/// goes out of sight.
-class PerfUpload extends StatefulWidget {
-  const PerfUpload({super.key, required this.child});
+/// While [child] is shown, uploads timings (every few minutes, and as the app
+/// goes out of sight) and keeps the [PerfHistory] the screens show up to date.
+class PerfSync extends StatefulWidget {
+  const PerfSync({super.key, required this.child});
 
   final Widget child;
 
   @override
-  State<PerfUpload> createState() => _PerfUploadState();
+  State<PerfSync> createState() => _PerfSyncState();
 }
 
-class _PerfUploadState extends State<PerfUpload> {
+class _PerfSyncState extends State<PerfSync> {
   static const _every = Duration(minutes: 5);
 
+  /// Long enough after starting not to slow the start it times.
+  static const _firstCheck = Duration(seconds: 5);
+
+  PerfHistory? _history;
+  Timer? _first;
   Timer? _timer;
   AppLifecycleListener? _lifecycle;
 
@@ -151,23 +157,39 @@ class _PerfUploadState extends State<PerfUpload> {
       send: store.sendPerfBatch,
       beacon: kIsWeb ? (json) => sendBeacon(store.perfUri, json) : null,
     );
+    final history = _history = PerfHistory(
+      load: store.perfHistory,
+      accept: store.acknowledgeSlowdown,
+    );
     unawaited(uploader.prepare());
+    _first = Timer(_firstCheck, history.refresh);
     _timer = Timer.periodic(_every, (_) async {
       await uploader.prepare();
       await uploader.flush();
     });
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(uploader.flush(leaving: true)),
+      onResume: history.refresh,
     );
   }
 
   @override
   void dispose() {
+    _first?.cancel();
     _timer?.cancel();
     _lifecycle?.dispose();
+    _history?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    final history = _history;
+    return history == null
+        ? widget.child
+        : ChangeNotifierProvider<PerfHistory>.value(
+            value: history,
+            child: widget.child,
+          );
+  }
 }

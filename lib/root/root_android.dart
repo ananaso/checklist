@@ -172,7 +172,7 @@ class _ConnectedState extends State<_Connected> {
         Provider<ChecklistStore>.value(value: _store),
         Provider<LogOut>.value(value: LogOut(_logOut)),
       ],
-      child: PerfUpload(
+      child: PerfSync(
         child: RefreshOnResume(
           onResume: _checkVersion,
           child: ChecklistApp(
