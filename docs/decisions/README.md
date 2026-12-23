@@ -5,3 +5,4 @@ a note to the file saying what replaced it and why, and change its status to "Su
 than rewriting its reasons.
 
 - [0001 Isolated container network](0001-isolated-container-network.md)
+- [0002 Android app: online only, login in a web view](0002-android-online-only.md)

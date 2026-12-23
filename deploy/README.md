@@ -20,7 +20,8 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
 - **Authelia** handles logins; Caddy asks it about every request. It is shared with the server's other apps and
   set up from the [home-server-gateway](https://github.com/ananaso/home-server-gateway) repository, along with the
   Caddy snippet (`import authelia`) the checklist site uses.
-- The **Android app** still keeps its own local data (it doesn't use the server yet).
+- The **Android app** uses the server too, and like the web app keeps no lists of its own. It logs in through the
+  same Authelia page.
 
 | File | Goes to |
 | --- | --- |
@@ -267,15 +268,7 @@ checklist block is left to add: the gateway's setup has already installed and im
 Open `https://checklist.example.com`. You should be sent to the Authelia login page, then back to an empty checklist
 app.
 
-### 4. Bring over your Android checklists
-
-1. In the Android app: ⋮ → **Export**, and save the file.
-2. Get the file to a computer or phone that can open the web app.
-3. In the web app: ⋮ → **Import**, choose the file, confirm **Replace**.
-
-Import replaces everything on the server, so do it before you both start adding lists.
-
-### 5. On each phone
+### 4. On each phone
 
 1. Open `https://checklist.example.com` in Safari (or Chrome on Android).
 2. Log in with **Remember me** ticked, which keeps you logged in for 3 months.
@@ -285,8 +278,9 @@ Import replaces everything on the server, so do it before you both start adding 
 
 ## Updating
 
-The image updates itself, server and web app together, so the app never talks to an older server. Reload the app
-to see a new version. To update at once rather than within the hour: `sudo podman auto-update`.
+The image updates itself, server and web app together, so the web app never talks to an older server. Reload it
+to see a new version. To update at once rather than within the hour: `sudo podman auto-update`. The Android app is updated by installing a new release; it needs the same major version as the
+server ([Versions](../README.md#versions)).
 
 When a change touches the files in `deploy/`, pull the checkout, repeat the `cp` or `install` commands for the
 changed files and run `sudo systemctl daemon-reload` (and `sudo systemctl restart checklist` for

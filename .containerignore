@@ -7,6 +7,7 @@
 !web/
 !packages/
 !server/
+!test/
 !tool/fetch_fallback_fonts.sh
 !tool/fallback_fonts.sha256
 **/.dart_tool

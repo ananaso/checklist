@@ -12,6 +12,7 @@ library;
 
 import 'checklist_store.dart';
 import 'database.dart';
+import 'version.dart';
 
 /// JSON-encodable values, as decoded by `jsonDecode`.
 typedef Json = Object?;
@@ -77,7 +78,7 @@ Future<Json> dispatchRpc(
   final a = _Args(args);
   switch (method) {
     case 'ping':
-      return null;
+      return {'version': appVersion};
 
     // Checklists.
     case 'checklists':

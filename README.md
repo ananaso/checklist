@@ -18,10 +18,29 @@ Create checklists to help you remember things you need to do, repeatedly
   [home-server-gateway](https://github.com/ananaso/home-server-gateway).
   Merging to `main` deploys: the server pulls the new image by itself.
 
-On Android the app keeps its data on the phone. Build it locally in debug mode
+The web and Android apps both call the server, so everyone logged in shares the
+same checklists, live. Neither works offline yet
+([decision 0002](docs/decisions/0002-android-online-only.md)).
+
+On first start the Android app asks for the server's address (`https` only),
+then shows its login page. Tick **Remember me** to stay logged in. ⋮ → **Log
+out** returns to that page, which also has **Change server**. Build the app locally in debug mode
 (`flutter run`, `flutter build apk --debug`): a debug build installs alongside
-the release app. Release APKs come from [CI](#android-releases). On the web it calls the server, so everyone logged in
-shares the same checklists, live.
+the release app. Release APKs come from [CI](#android-releases).
+
+## Versions
+
+The app and server share one `major.minor.patch` version: `version` in
+`pubspec.yaml`, mirrored in
+`packages/checklist_core/lib/src/version.dart` (a test checks they match).
+
+- **Major:** a breaking change to the API between app and server, or to the
+  stored data. The Android app refuses a server with another major version.
+- **Minor:** a new feature.
+- **Patch:** a fix.
+
+The server updates itself but the phone's app doesn't, so after a major change
+install the new release on the phone.
 
 ## Local development
 
@@ -34,7 +53,8 @@ cd server && dart run bin/server.dart --database /tmp/checklist.sqlite \
 # open http://127.0.0.1:8090
 ```
 
-Tests: `dart test` in `packages/checklist_core` and in `server`. CI runs those,
+Tests: `dart test` in `packages/checklist_core` and in `server`, and
+`flutter test` for the app. CI runs those,
 `flutter analyze` and `dart format` in the `check` stage of the Containerfile,
 with the SDK versions the image pins: `podman build --target check -f
 Containerfile .` runs them the same way.
@@ -81,6 +101,6 @@ repository secrets, which a workflow on any branch can read.
 | `ANDROID_CERT_SHA256` | variable | the certificate's `SHA256` line from `keytool -list -v -keystore release.jks` |
 
 Use the keystore that signed the app already on the phone, and keep a backup of
-it: Android refuses an update signed with another key, and uninstalling the app
-to get past that deletes its checklists. The workflow publishes nothing unless
+it: Android refuses an update signed with another key until the old app is
+uninstalled. The workflow publishes nothing unless
 the APK is signed with the `ANDROID_CERT_SHA256` certificate.

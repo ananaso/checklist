@@ -1,10 +1,13 @@
 import 'dart:convert';
 
+import 'package:checklist/app.dart';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
 import 'package:checklist/perf/perf_screen.dart';
+import 'package:checklist/server/log_out.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -264,8 +267,9 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               ),
               PopupMenuItem(onTap: _export, child: const Text('Export…')),
               PopupMenuItem(onTap: _import, child: const Text('Import…')),
-              if (Provider.of<ChecklistStore>(context, listen: false)
-                  is RemoteChecklistStore)
+              if (context.read<LogOut?>() case final logOut?)
+                PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
+              if (kIsWeb)
                 PopupMenuItem(
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -286,6 +290,8 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
             builder: (context, snapshot) {
               final groups = groupsSnapshot.data;
               final checklists = snapshot.data;
+              final error = groupsSnapshot.error ?? snapshot.error;
+              if (error != null) return LoadError(error: error);
               if (groups == null || checklists == null) {
                 return const Center(child: CircularProgressIndicator());
               }

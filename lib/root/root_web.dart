@@ -1,15 +1,27 @@
 import 'package:checklist_core/checklist_core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:web/web.dart' as web;
 
+import '../app.dart';
 import '../perf/perf.dart';
 
 /// Connects to the checklist server the page was loaded from.
-ChecklistStore openStore() {
-  return RemoteChecklistStore(
-    Uri.base.resolve('api/'),
-    onUnauthorized: _reloadToLogIn,
-    perf: perf,
-  );
+class ChecklistRoot extends StatelessWidget {
+  const ChecklistRoot({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Provider<ChecklistStore>(
+      create: (context) => RemoteChecklistStore(
+        Uri.base.resolve('api/'),
+        onUnauthorized: _reloadToLogIn,
+        perf: perf,
+      ),
+      dispose: (context, store) => store.close(),
+      child: const RefreshOnResume(child: ChecklistApp()),
+    );
+  }
 }
 
 const _lastReloadKey = 'checklist.unauthorizedReloadAt';

@@ -72,6 +72,20 @@ void main() {
     await db.close();
   });
 
+  test('the server reports its version', () async {
+    expect(await connect('you').serverVersion(), appVersion);
+  });
+
+  test('a refused call reports that the login is needed', () async {
+    var asked = 0;
+    final store = connect(null, onUnauthorized: () => asked++);
+    await expectLater(
+      store.serverVersion(),
+      throwsA(isA<RemoteStoreException>()),
+    );
+    expect(asked, 1);
+  });
+
   test(
     'a checklist created by one person shows up live for the other',
     () async {

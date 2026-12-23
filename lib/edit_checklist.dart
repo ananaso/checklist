@@ -382,7 +382,11 @@ class _EditChecklistState extends State<EditChecklist> {
     await _commitPendingEdit();
     // Text typed in the new item field but never submitted still counts.
     final pending = _controller.text.trim();
-    if (pending.isNotEmpty) _items.add(_DraftItem(pending));
+    if (pending.isNotEmpty) {
+      _edit(() => _items.add(_DraftItem(pending)));
+      // It's in the draft now; a failed save mustn't add it again.
+      _controller.clear();
+    }
     await database.saveChecklistItems(widget.checklistId, [
       for (final item in _items) (id: item.id, title: item.title),
     ]);
