@@ -49,9 +49,12 @@ Run the server with the web build and no login, on your own machine:
 ```sh
 flutter build web --no-web-resources-cdn && tool/fetch_fallback_fonts.sh build/web/fonts
 cd server && dart run bin/server.dart --database /tmp/checklist.sqlite \
-  --web-root ../build/web --no-auth
+  --web-root ../build/web --no-auth --perf-database /tmp/perf.sqlite
 # open http://127.0.0.1:8090
 ```
+
+Performance: the apps time themselves and the server says what got slower; see
+[tool/perf/README.md](tool/perf/README.md).
 
 Tests: `dart test` in `packages/checklist_core` and in `server`, and
 `flutter test` for the app. CI runs those,

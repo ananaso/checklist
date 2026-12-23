@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      checks: write # for the performance check
     env:
       IMAGE: ghcr.io/ananaso/checklist
     steps:
@@ -32,10 +33,49 @@ jobs:
       # stages they share with the image are cached for the build below
       - name: Analyze, check formatting and test
         run: docker build --pull -f Containerfile --target check --output type=cacheonly .
+      # before the build takes over the tag, for the benchmark to compare with
+      - name: Keep the published image
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          docker pull "$IMAGE:main"
+          docker tag "$IMAGE:main" checklist:published
       - name: Build
         run: docker build --pull -f Containerfile --build-arg VERSION="$GITHUB_SHA" -t "$IMAGE:main" .
       - name: Start the image and check what it serves
         run: .github/smoke-test.sh "$IMAGE:main"
+      # a rough guide, reported in the job summary; it never fails the run
+      - name: Benchmark against the published image
+        id: bench
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          (cd tool/perf && npm ci && npx playwright install --with-deps chromium)
+          .github/bench-compare.sh checklist:published "$IMAGE:main" "$GITHUB_STEP_SUMMARY"
+      # a check of its own in the pull request: grey (neutral, which blocks nothing) when there are more calls or
+      # downloads than before, or the benchmark didn't run. Times move too much between runs to count.
+      - name: Report the benchmark as a check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.bench.outcome != 'skipped' }}
+        continue-on-error: true # the token of a fork's or Dependabot's pull request can't create checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.bench.outcome }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          conclusion=neutral
+          if [[ "$OUTCOME" != success ]]; then
+            title="The benchmark didn't run"
+          elif [[ -s build/perf/regressions.txt ]]; then
+            title="Worse: $(paste -sd ',' build/perf/regressions.txt | sed 's/,/, /g')"
+          else
+            conclusion=success
+            title="No more calls or downloads than the published image"
+          fi
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name=performance -f head_sha="$HEAD_SHA" \
+            -f status=completed -f conclusion="$conclusion" -f "output[title]=$title" \
+            -f "output[summary]=All the figures are in [the run's summary]($run)."
       - name: Publish
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:

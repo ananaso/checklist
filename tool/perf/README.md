@@ -1,67 +1,84 @@
 # Measuring performance
 
-Three tools, from "what does a real phone see" to "did my change help":
+The apps time themselves as they're used and send the server a summary, so
+there's nothing to set up or remember. Look in this order:
 
-| Tool | Answers | Where |
-| --- | --- | --- |
-| **Performance screen** | What is slow for real, on a real phone, over the real network and login? | In the app: ⋮ → **Performance…** |
-| **Server timing** | How much of each call is the server, and how much is everything else? | Built in; shown on the screen, and `journalctl -u checklist` |
-| **`bench.js`** | Did a change make things faster or slower? Repeatable, on one machine. | `node tool/perf/bench.js` |
+1. **The dot** on the home screen's ⋮ button: something has got slower.
+2. ⋮ → **Performance…**: what it was, and **Trends** for everything else.
+3. **This session**, further down the same screen: the details, right now.
+4. **`bench.js`**: did a change make things faster or slower, on one machine?
 
-## 1. On a phone (the real numbers)
+## What gets measured
 
-1. Open the app, ⋮ → **Performance…** → **Reset**.
-2. Do the thing that feels slow (open a list, tick some items, scroll).
-3. Back on the Performance screen, tap the refresh icon.
-4. Either read it off the screen, or **Copy** it and paste it to whoever is
-   helping, or **Send to server**; it lands in the server log:
-   `journalctl -u checklist | grep perf-report`.
+| Timing | From → to |
+| --- | --- |
+| Starting up | page or app start → the lists show. Skipped if you had to log in. |
+| Actions (ticking, saving, …) | tap → the change is on screen |
+| Loading a screen | asking for its data → having it |
+| Slow frames | share of frames that took longer than one refresh of the screen |
 
-For the **page load** figures, reload the app first and *don't* press Reset:
-Reset clears calls and frames but keeps the startup timings.
+Each is split, where it can be, into time in the server and outside it
+(network, Caddy, the login check). Time while the app was out of sight isn't
+counted. Summaries go up every few minutes and when you leave the app.
 
-How to read it:
+## Slowdowns
 
-- **LOADING**: milliseconds since the page started. `first data shown` is
-  when the lists appeared. `downloaded` vs `unpacked` shows whether Caddy
-  compressed the files (a big gap = yes; equal = it isn't).
-- **ACTIONS**: from tapping to the change being on screen. The first number
-  is the call itself; the second includes fetching the new data back.
-- **SERVER CALLS**: per call type, `server` is time spent in the server and
-  `outside` is everything else (network, Caddy, the login check). If
-  `outside` dwarfs `server`, the server isn't the problem.
+Each device is compared with itself: the last 7 days against the 28 days of use
+before them, so a break from the app doesn't lose what was normal. A
+timing is flagged when its 75th percentile is at least 30% and 50 ms worse
+(slow frames: the share doubled and passed 5%), given enough samples on at
+least three days. It stays flagged against the old normal until it recovers.
+If the new speed is fine (a list simply got long), tap **Got it**: that becomes
+the normal, and the dot returns only if it gets slower again.
+
+So a new phone, or a new server, needs a couple of weeks of use before it can
+be judged, and one used on fewer than three days a week isn't judged at all. The numbers are first guesses; they're in
+`server/lib/perf_analysis.dart`.
+
+The history is `perf.sqlite` beside the database (`--perf-database`), kept 90
+days and not backed up, so after about three months without use it starts
+over.
+
+## This session
+
+What this app has measured since it started, or since **Reset**. To look into
+one thing: Reset, do it, then refresh. **Copy** puts the whole report on the
+clipboard, to paste to whoever is helping.
+
+- **LOADING**: milliseconds since the page started. `downloaded` vs `unpacked`
+  shows whether the files were compressed. Reset keeps these.
+- **ACTIONS**: the first number is the call itself, the second includes
+  fetching the new data back.
+- **SERVER CALLS**: `server` is time spent in the server and `outside` is
+  everything else. If `outside` dwarfs `server`, the server isn't the problem.
 - **refetches … found nothing new**: fetches the screen didn't need.
-- **DRAWING**: per-frame cost. Over 16ms is a dropped frame at 60fps;
-  `build` is the app's own work, `raster` is drawing.
+- **DRAWING**: `build` is the app's own work, `raster` is drawing.
 
-`window.checklistPerf()` in a browser console returns the same report as
-JSON, and `window.checklistPerfReset()` clears it. On a Mac, Safari can
-inspect an iPhone (Develop menu) to run these on the phone itself.
+In a browser console, `window.checklistPerf()` returns the same as JSON and
+`window.checklistPerfReset()` clears it.
 
-## 2. The benchmark (did it help?)
+## The benchmark
+
+A rough guide while working on a change, or on a pull request: CI runs it
+against the published image and the new one and puts both in the job summary.
+It never fails the run. The pull request also gets a **performance** check,
+which turns grey (neutral, blocking nothing) if a count of calls or a download
+size is over 5% worse, or the benchmark didn't run. Times don't affect it.
 
 ```sh
 flutter build web --release --no-web-resources-cdn
+(cd tool/perf && npm ci && npx playwright install chromium)
 node tool/perf/bench.js --label baseline
 # change something, rebuild
 node tool/perf/bench.js --label after --compare build/perf/baseline.json
 ```
 
-Needs `node`, the `playwright` package (`NODE_PATH=$(npm root -g)` if it is
-installed globally) and the Dart SDK. It starts the real server on a fresh
-database holding 31 lists (one with 300 items), loads the app in headless
-Chromium behind a throttled phone-like network (`--profile wifi|4g|3g|none`)
-and a slowed CPU (`--cpu 4`), and measures:
+It starts the real server on a fresh database holding 31 lists (one with 300
+items), loads the app in headless Chromium behind a throttled phone-like
+network (`--profile wifi|4g|3g|none`) and a slowed CPU (`--cpu 4`), and
+measures page loads, tapping, scrolling and how soon someone else's change
+shows. Results go to `build/perf/<label>.json`.
 
-- **loads**: cold (nothing cached) and warm (reload) page loads
-- **tap**: ticking items, tap to on-screen, and how many calls and
-  refetches each tap causes
-- **scroll**: frame times while scrolling the 300-item list
-- **remoteChange**: how long until a change made by someone else shows
-
-Results go to `build/perf/<label>.json`. Compare runs from the same machine
-only, and run the baseline again if the machine is busy: numbers move 10-20%
-between runs. What it can't tell you: Safari behaviour (it's Chromium), real
-GPU drawing speed (headless Chromium draws in software, so the `scroll`
-numbers are only good for before/after), or the cost of the login check
-(there's no Authelia locally). The phone report covers those.
+Compare runs from the same machine only. It can't tell you about Safari, real
+GPU drawing speed (headless Chromium draws in software) or the cost of the
+login check; the figures from real use cover those.

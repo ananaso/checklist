@@ -34,7 +34,7 @@ void main() {
     expect(a['serverMeanMs'], 20);
     expect(a['overheadMeanMs'], 180);
     expect(a['bytesDown'], 40);
-    expect((rpc['b'] as Map)['serverMeanMs'], 0);
+    expect((rpc['b'] as Map)['serverMeanMs'], isNull);
   });
 
   test('counts slow frames and keeps marks across a reset', () {

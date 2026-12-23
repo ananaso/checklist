@@ -8,8 +8,12 @@
 //   ... make a change, rebuild ...
 //   node tool/perf/bench.js --label after --compare build/perf/baseline.json
 //
-// Needs: node, the `playwright` package (NODE_PATH=$(npm root -g) if it's
-// installed globally), and the Dart SDK (it runs the server from source).
+// CI does the same with the published image and a pull request's, on one
+// runner, and puts the comparison in the job summary (.github/bench-compare.sh).
+//
+// Needs: node, the `playwright` package (`npm ci` in this folder, or
+// NODE_PATH=$(npm root -g) if it's installed globally), and, without --url, the
+// Dart SDK (it runs the server from source).
 //
 // Options:
 //   --label NAME      name of the result file (default: run)
@@ -17,6 +21,9 @@
 //   --cpu N           CPU slowdown factor; phones are ~4x a laptop (default 4)
 //   --runs N          page loads per kind (default 5)
 //   --compare FILE    print the change against an earlier result
+//   --markdown FILE   also append the results (and change) to FILE as Markdown
+//   --regressions FILE  with --compare, write the counts and sizes that got
+//                     worse to FILE, one a line (empty if none did)
 //   --url URL         use a server that is already running instead of
 //                     starting one (must run with --no-auth)
 //
@@ -283,6 +290,50 @@ function printResults(result, baseline) {
   }
 }
 
+// Counts barely move between runs, so a change in one means something; times do.
+const isCount = (key) => /(callsPerTap|refetches\w*|fetches\w*|KB)$/.test(key);
+
+// More than 5% up, and by at least half a call or 1 KB so that tiny figures
+// don't trip it.
+function regressions(result, baseline) {
+  const old = new Map(flatten(baseline.results));
+  return flatten(result.results)
+    .filter(([key, value]) => {
+      const before = old.get(key);
+      return isCount(key) && typeof before === 'number' && typeof value === 'number' &&
+        value > before * 1.05 && value - before >= (key.endsWith('KB') ? 1 : 0.5);
+    })
+    .map(([key, value]) => `${key} ${old.get(key)} -> ${value}`);
+}
+
+function markdown(result, baseline) {
+  const old = new Map(baseline ? flatten(baseline.results) : []);
+  const table = (title, rows) => {
+    const lines = [`### ${title}`, ''];
+    lines.push(baseline ? `| | ${baseline.label} | ${result.label} | change |` : `| | ${result.label} |`);
+    lines.push(baseline ? '| --- | ---: | ---: | ---: |' : '| --- | ---: |');
+    for (const [key, value] of rows) {
+      if (!baseline) {
+        lines.push(`| ${key} | ${value} |`);
+        continue;
+      }
+      const before = old.get(key);
+      const pct = typeof before === 'number' && typeof value === 'number' && before !== 0
+        ? `${value >= before ? '+' : ''}${(((value - before) / before) * 100).toFixed(0)}%`
+        : '';
+      lines.push(`| ${key} | ${before ?? '-'} | ${value} | ${pct} |`);
+    }
+    return lines.join('\n');
+  };
+  const rows = flatten(result.results);
+  return [
+    `## Benchmark: ${result.profile} network, ${result.cpu}x slower CPU`,
+    'A rough guide only: headless Chromium, no login. What people see is on the app\'s Performance screen.',
+    table('Counts and sizes', rows.filter(([k]) => isCount(k))),
+    table('Times (rough: they move 10-20% between runs)', rows.filter(([k]) => !isCount(k))),
+  ].join('\n\n') + '\n';
+}
+
 (async () => {
   const server = await startServer();
   let browser;
@@ -295,7 +346,12 @@ function printResults(result, baseline) {
     fs.mkdirSync(path.join(root, 'build', 'perf'), { recursive: true });
     const file = path.join(root, 'build', 'perf', `${label}.json`);
     fs.writeFileSync(file, JSON.stringify(result, null, 2));
-    printResults(result, args.compare ? JSON.parse(fs.readFileSync(args.compare, 'utf8')) : null);
+    const baseline = args.compare ? JSON.parse(fs.readFileSync(args.compare, 'utf8')) : null;
+    printResults(result, baseline);
+    if (args.markdown) fs.appendFileSync(args.markdown, markdown(result, baseline));
+    if (args.regressions && baseline) {
+      fs.writeFileSync(args.regressions, regressions(result, baseline).map((line) => `${line}\n`).join(''));
+    }
     console.log(`\nSaved ${path.relative(root, file)}`);
   } finally {
     await browser?.close();

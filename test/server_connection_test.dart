@@ -51,13 +51,18 @@ void main() {
     final session = Session(Uri.parse('http://localhost:${server.port}/'));
     await session.load();
     var loginAsked = false;
-    final store = session.open(onUnauthorized: () => loginAsked = true);
+    final perf = PerfRecorder();
+    final store = session.open(
+      onUnauthorized: () => loginAsked = true,
+      perf: perf,
+    );
     addTearDown(() async {
       await store.close();
       await server.close(force: true);
     });
 
     expect(await store.watchChecklists().first, isEmpty);
+    expect(perf.toJson()['rpc'], contains('checklists'));
     await socketOpened.future.timeout(const Duration(seconds: 5));
     expect(cookies['/api/rpc'], 'authelia_session=a=b');
     expect(cookies['/api/events'], 'authelia_session=a=b');

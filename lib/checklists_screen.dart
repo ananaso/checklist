@@ -4,10 +4,10 @@ import 'package:checklist/app.dart';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
+import 'package:checklist/perf/dot.dart';
 import 'package:checklist/perf/perf_screen.dart';
 import 'package:checklist/server/log_out.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -253,13 +253,15 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final slow = hasSlowdowns(context);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: const Text('Checklists'),
         actions: [
           PopupMenuButton<void>(
-            tooltip: 'More',
+            tooltip: slow ? 'More (slowdown found)' : 'More',
+            icon: SlowdownDot(show: slow, child: const Icon(Icons.more_vert)),
             itemBuilder: (context) => [
               PopupMenuItem(
                 onTap: _createGroup,
@@ -269,15 +271,20 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               PopupMenuItem(onTap: _import, child: const Text('Import…')),
               if (context.read<LogOut?>() case final logOut?)
                 PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
-              if (kIsWeb)
-                PopupMenuItem(
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) => const PerfScreen(),
-                    ),
+              PopupMenuItem(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => const PerfScreen(),
                   ),
-                  child: const Text('Performance…'),
                 ),
+                child: SlowdownDot(
+                  show: slow,
+                  child: const Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: Text('Performance…'),
+                  ),
+                ),
+              ),
             ],
           ),
         ],

@@ -7,7 +7,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'checklist_store.dart';
 import 'database.dart';
-import 'perf.dart';
+import 'perf/recorder.dart';
+import 'perf/settle.dart';
 import 'protocol.dart';
 
 /// A call to the server failed, other than with a [FormatException].
@@ -55,9 +56,10 @@ class RemoteChecklistStore implements ChecklistStore {
   final void Function()? _onUnauthorized;
   final PerfRecorder? perf;
 
-  /// When the latest unseen change was made by this client, for measuring how
-  /// long it takes to show up on screen.
-  ({String method, double startMs, double callMs})? _pendingChange;
+  /// Measures how long this client's changes take to show up on screen.
+  late final SettleTracker? _settle = perf == null
+      ? null
+      : SettleTracker(perf!);
 
   /// Fires whenever data may have changed and streams should fetch again.
   final _changes = StreamController<void>.broadcast();
@@ -162,10 +164,11 @@ class RemoteChecklistStore implements ChecklistStore {
         body.containsKey('result')) {
       if (mutatingMethods.contains(method)) {
         if (sample != null) {
-          _pendingChange = (
-            method: method,
+          _settle?.changed(
+            method,
             startMs: sample.startMs,
-            callMs: sample.totalMs,
+            endMs: sample.startMs + sample.totalMs,
+            serverMs: sample.serverMs,
           );
         }
         _notify();
@@ -213,18 +216,50 @@ class RemoteChecklistStore implements ChecklistStore {
     return sample;
   }
 
-  /// Sends the performance report to the server's log.
-  Future<void> uploadPerfReport(String json) async {
-    final response = await _client.post(
-      _rpcUri.resolve('perf'),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      },
-      body: json,
-    );
+  // Performance. None of these are calls to measure, and a refusal mustn't
+  // send the user to log in: they happen behind their back.
+
+  static const _perfHeaders = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+
+  /// Where [sendPerfBatch] sends, for callers that must send it themselves (a
+  /// page being closed can only send a beacon).
+  Uri get perfUri => _rpcUri.resolve('perf');
+
+  /// Sends a batch of timings and returns the HTTP status.
+  Future<int> sendPerfBatch(String json) async =>
+      (await _client
+              .post(perfUri, headers: _perfHeaders, body: json)
+              .timeout(_callTimeout))
+          .statusCode;
+
+  /// The server's trends and open slowdowns, or null if it keeps none.
+  Future<Map<String, Object?>?> perfHistory() async {
+    final response = await _client
+        .get(perfUri, headers: _perfHeaders)
+        .timeout(_callTimeout);
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) {
+      throw RemoteStoreException(
+        'Couldn\'t load performance history (${response.statusCode})',
+      );
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, Object?>;
+  }
+
+  /// Accepts the slowdown [id] as the new normal.
+  Future<void> acknowledgeSlowdown(int id) async {
+    final response = await _client
+        .post(
+          _rpcUri.resolve('perf/ack'),
+          headers: _perfHeaders,
+          body: jsonEncode({'id': id}),
+        )
+        .timeout(_callTimeout);
     if (response.statusCode != 204) {
-      throw RemoteStoreException('Upload failed (${response.statusCode})');
+      throw RemoteStoreException('Failed (${response.statusCode})');
     }
   }
 
@@ -243,6 +278,7 @@ class RemoteChecklistStore implements ChecklistStore {
     var loading = false;
     var stale = false;
     var emitted = false;
+    final watch = Object();
 
     Future<void> load(String cause) async {
       // Changes during a fetch trigger one more fetch once it's done, so the
@@ -252,17 +288,26 @@ class RemoteChecklistStore implements ChecklistStore {
         return;
       }
       loading = true;
+      var why = cause;
       try {
         do {
           stale = false;
           RpcSample? sample;
-          final result = await _call(method, args, cause, (s) => sample = s);
+          final result = await _call(method, args, why, (s) => sample = s);
+          // Only the first fetch is the screen opening.
+          why = 'change';
           final encoded = jsonEncode(result);
-          if (controller.isClosed || encoded == last) {
-            sample?.changed = false;
-            continue;
+          final isNew = !controller.isClosed && encoded != last;
+          if (sample case final s?) {
+            perf?.fetched(s, changed: isNew);
+            _settle?.fetched(
+              watch,
+              startMs: s.startMs,
+              isNew: isNew,
+              serverMs: s.serverMs,
+            );
           }
-          sample?.changed = true;
+          if (!isNew) continue;
           last = encoded;
           emitted = true;
           controller.add(decode(result));
@@ -283,29 +328,22 @@ class RemoteChecklistStore implements ChecklistStore {
     controller = StreamController<T>(
       onListen: () {
         _startEvents();
+        _settle?.watching(watch, method);
         changes = _changes.stream.listen((_) => load('change'));
         load('initial');
       },
-      onCancel: () => changes?.cancel(),
+      onCancel: () {
+        _settle?.stopped(watch);
+        return changes?.cancel();
+      },
     );
     return controller.stream;
   }
 
-  /// Called when a watch has new data: the first one, and the first after one
-  /// of our own changes, are worth timing.
+  /// Called when a watch has new data.
   void _noteShown(String method) {
-    final perf = this.perf;
-    if (perf == null) return;
-    perf.mark('firstData');
-    perf.event('data', {'method': method});
-    final pending = _pendingChange;
-    if (pending == null) return;
-    _pendingChange = null;
-    final elapsed = perf.now() - pending.startMs;
-    // A change someone else made, or a stale fetch, isn't ours to time.
-    if (elapsed < 10000) {
-      perf.addSettle(pending.method, pending.callMs, elapsed);
-    }
+    perf?.mark('firstData');
+    perf?.event('data', {'method': method});
   }
 
   /// Keeps a connection to the server's change events open until [close],
