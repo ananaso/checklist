@@ -1,0 +1,8 @@
+{
+  "name": "checklist-bench",
+  "private": true,
+  "description": "What bench.js needs.",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

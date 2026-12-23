@@ -12,6 +12,10 @@ updates:
       pub-minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+  # Playwright, for the benchmark
+  - package-ecosystem: npm
+    directory: /tool/perf
+    schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

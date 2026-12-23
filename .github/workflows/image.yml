@@ -32,10 +32,25 @@ jobs:
       # stages they share with the image are cached for the build below
       - name: Analyze, check formatting and test
         run: docker build --pull -f Containerfile --target check --output type=cacheonly .
+      # before the build takes over the tag, for the benchmark to compare with
+      - name: Keep the published image
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          docker pull "$IMAGE:main"
+          docker tag "$IMAGE:main" checklist:published
       - name: Build
         run: docker build --pull -f Containerfile --build-arg VERSION="$GITHUB_SHA" -t "$IMAGE:main" .
       - name: Start the image and check what it serves
         run: .github/smoke-test.sh "$IMAGE:main"
+      # a rough guide, reported in the job summary; it never fails the run
+      - name: Benchmark against the published image
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          (cd tool/perf && npm ci && npx playwright install --with-deps chromium)
+          .github/bench-compare.sh checklist:published "$IMAGE:main" "$GITHUB_STEP_SUMMARY"
       - name: Publish
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:

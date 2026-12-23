@@ -45,7 +45,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_25_X64"
           # Android refuses to install a lower build number over a higher one, and the run number only goes up
-          flutter build apk --release --build-number "$GITHUB_RUN_NUMBER"
+          flutter build apk --release --build-number "$GITHUB_RUN_NUMBER" \
+            --dart-define=BUILD_NUMBER="$GITHUB_RUN_NUMBER"
       - name: Read the version
         id: version
         run: |
