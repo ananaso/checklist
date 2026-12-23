@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app.dart';
+import '../perf/perf.dart';
 import '../server/log_out.dart';
 import '../server/login_screen.dart';
 import '../server/server_address.dart';
@@ -67,6 +68,7 @@ class _ChecklistRootState extends State<ChecklistRoot> {
     if (_loading) return const SizedBox.shrink();
     final session = _session;
     if (session == null) {
+      perf.spoilStartup();
       return ChecklistApp(
         home: SetupScreen(initialUrl: _lastUrl, onConnect: _connect),
       );
@@ -98,6 +100,7 @@ class _ConnectedState extends State<_Connected> {
   final _navigator = GlobalKey<NavigatorState>();
   late final RemoteChecklistStore _store = widget.session.open(
     onUnauthorized: _logIn,
+    perf: perf,
   );
   bool _loggingIn = false;
 
@@ -136,6 +139,7 @@ class _ConnectedState extends State<_Connected> {
   Future<void> _logIn() async {
     if (_loggingIn) return;
     _loggingIn = true;
+    perf.spoilStartup();
     // The first refusal can arrive before the navigator is built.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;

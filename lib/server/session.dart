@@ -33,7 +33,10 @@ class Session {
   Map<String, String> get _headers => {'Cookie': ?_cookie};
 
   /// A store that talks to the server as the logged-in user.
-  RemoteChecklistStore open({void Function()? onUnauthorized}) {
+  RemoteChecklistStore open({
+    void Function()? onUnauthorized,
+    PerfRecorder? perf,
+  }) {
     return RemoteChecklistStore(
       url.resolve('api/'),
       client: _CookieClient(this),
@@ -41,6 +44,7 @@ class Session {
           IOWebSocketChannel.connect(uri, headers: _headers)
               as WebSocketChannel,
       onUnauthorized: onUnauthorized,
+      perf: perf,
     );
   }
 }

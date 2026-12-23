@@ -5,6 +5,8 @@ library;
 
 import 'dart:math';
 
+import 'summary.dart';
+
 /// One call to the server.
 class RpcSample {
   RpcSample({
@@ -90,6 +92,36 @@ class PerfRecorder {
 
   final double Function() _now;
 
+  /// Totals to send to the server. [reset] leaves them alone.
+  final summary = PerfSummary();
+
+  /// The screen's refresh rate in Hz. A frame whose build or raster takes
+  /// longer than one refresh is slow.
+  double refreshRate = 60;
+
+  /// Says whether this start was `cold` or `warm` (mostly from cache).
+  String Function() startupKind = () => 'cold';
+
+  var _startupSpoiled = false;
+  var _suspended = false;
+  var _resumedMs = -1.0;
+
+  /// The app went out of sight. Timers and the network may stall, so whatever
+  /// is being timed isn't worth keeping.
+  void suspended() => _suspended = true;
+
+  void resumed() {
+    if (!_suspended) return;
+    _suspended = false;
+    _resumedMs = _now();
+  }
+
+  /// Whether the app was out of sight at any time since [startMs].
+  bool interrupted(double startMs) => _suspended || _resumedMs >= startMs;
+
+  /// Something the user had to do (log in, name a server) held up the start.
+  void spoilStartup() => _startupSpoiled = true;
+
   /// Milliseconds on the recorder's clock.
   double now() => _now();
 
@@ -106,18 +138,45 @@ class PerfRecorder {
   final List<double> _frameBuild = [];
   final List<double> _frameRaster = [];
   var _frames = 0;
+  var _over16ms = 0;
+  var _over33ms = 0;
   var _slowFrames = 0;
-  var _jankFrames = 0;
 
   /// Records when something happened, once (e.g. `firstData`).
-  void mark(String name) => marks.putIfAbsent(name, _now);
+  void mark(String name) {
+    if (marks.containsKey(name)) return;
+    final at = marks[name] = _now();
+    if (name == 'firstData' && !_startupSpoiled && !interrupted(0)) {
+      summary.add('startup.${startupKind()}', at);
+    }
+  }
 
-  void count(String name, [int by = 1]) =>
-      counters[name] = (counters[name] ?? 0) + by;
+  void count(String name, [int by = 1]) {
+    counters[name] = (counters[name] ?? 0) + by;
+    // Phones drop the socket of an app in the background; that isn't news.
+    if (name == 'ws.disconnect' && !_suspended) {
+      summary.count('disconnects', by);
+    }
+  }
 
   void addSample(RpcSample sample) {
+    if (interrupted(sample.startMs)) return;
     _samples.add(sample);
     if (_samples.length > _maxSamples) _samples.removeAt(0);
+    summary.count(sample.kind == 'fetch' ? 'fetches' : 'calls');
+    if (sample.status == 0 || sample.status >= 500) {
+      summary.count('failedCalls');
+    } else if (sample.status == 200 && sample.cause == 'initial') {
+      summary.add('open.${sample.method}', sample.totalMs, sample.serverMs);
+    }
+  }
+
+  /// Notes whether a fetch found anything new.
+  void fetched(RpcSample sample, {required bool changed}) {
+    sample.changed = changed;
+    if (!changed && !interrupted(sample.startMs)) {
+      summary.count('wastedFetches');
+    }
   }
 
   /// A timestamped note, e.g. a change notice arriving. Its epoch time lets a
@@ -133,8 +192,17 @@ class PerfRecorder {
   }
 
   /// How long a change took to show on screen: [callMs] for the call itself
-  /// and [totalMs] until the refetched data arrived.
-  void addSettle(String method, double callMs, double totalMs) {
+  /// and [totalMs] until the refetched data arrived. [serverMs] is what the
+  /// server spent on both.
+  void addSettle(
+    String method,
+    double callMs,
+    double totalMs, {
+    required double startMs,
+    double? serverMs,
+  }) {
+    if (interrupted(startMs)) return;
+    summary.add('action.$method', totalMs, serverMs);
     _settles.add({
       'method': method,
       'callMs': _round(callMs),
@@ -146,8 +214,14 @@ class PerfRecorder {
   /// One rendered frame; durations in ms.
   void addFrame(double buildMs, double rasterMs, double totalMs) {
     _frames++;
-    if (totalMs > 16.7) _slowFrames++;
-    if (totalMs > 33.4) _jankFrames++;
+    if (totalMs > 16.7) _over16ms++;
+    if (totalMs > 33.4) _over33ms++;
+    final work = max(buildMs, rasterMs);
+    summary.add('frames', work);
+    if (work > 1000 / refreshRate) {
+      _slowFrames++;
+      summary.count('slowFrames');
+    }
     for (final (list, value) in [
       (_frameTotal, totalMs),
       (_frameBuild, buildMs),
@@ -169,8 +243,9 @@ class PerfRecorder {
     _frameBuild.clear();
     _frameRaster.clear();
     _frames = 0;
+    _over16ms = 0;
+    _over33ms = 0;
     _slowFrames = 0;
-    _jankFrames = 0;
   }
 
   /// Everything collected, JSON-encodable. [extra] is merged in (the app adds
@@ -189,19 +264,7 @@ class PerfRecorder {
         for (final entry in byMethod.entries)
           entry.key: {
             ..._distribution([for (final s in entry.value) s.totalMs]),
-            'serverMeanMs': _round(
-              _mean([
-                for (final s in entry.value)
-                  if (s.serverMs != null) s.serverMs!,
-              ]),
-            ),
-            // Time spent outside the server: network, Caddy, the login check.
-            'overheadMeanMs': _round(
-              _mean([
-                for (final s in entry.value)
-                  if (s.serverMs != null) s.totalMs - s.serverMs!,
-              ]),
-            ),
+            ..._serverSplit(entry.value),
             'bytesDown': entry.value.fold(0, (a, s) => a + s.responseBytes),
           },
       },
@@ -216,8 +279,10 @@ class PerfRecorder {
       },
       'frames': {
         'count': _frames,
-        'over16ms': _slowFrames,
-        'over33ms': _jankFrames,
+        'over16ms': _over16ms,
+        'over33ms': _over33ms,
+        'slow': _slowFrames,
+        'refreshRate': _round(refreshRate),
         'total': _distribution(_frameTotal),
         'build': _distribution(_frameBuild),
         'raster': _distribution(_frameRaster),
@@ -228,6 +293,16 @@ class PerfRecorder {
     };
   }
 
-  static double _mean(List<double> values) =>
-      values.isEmpty ? 0 : values.reduce((a, b) => a + b) / values.length;
+  /// The mean time in the server and, in `overheadMeanMs`, outside it
+  /// (network, Caddy, the login check); null if the server never said.
+  static Map<String, Object?> _serverSplit(List<RpcSample> samples) {
+    final timed = samples.where((s) => s.serverMs != null).toList();
+    double? mean(double Function(RpcSample s) of) => timed.isEmpty
+        ? null
+        : _round(timed.fold(0.0, (a, s) => a + of(s)) / timed.length);
+    return {
+      'serverMeanMs': mean((s) => s.serverMs!),
+      'overheadMeanMs': mean((s) => s.totalMs - s.serverMs!),
+    };
+  }
 }

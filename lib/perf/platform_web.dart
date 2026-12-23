@@ -2,6 +2,7 @@
 /// up to the page.
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -75,5 +76,23 @@ void exposePerfHooks(String Function() report, void Function() reset) {
   web.window.setProperty('checklistPerfReset'.toJS, reset.toJS);
 }
 
-Future<void> copyToClipboard(String text) =>
-    web.window.navigator.clipboard.writeText(text).toDart;
+/// The screen's refresh rate in Hz.
+Future<double?> measureRefreshRate() {
+  // Flutter's web engine always says 60, so time some animation frames.
+  final done = Completer<double?>();
+  final gaps = <double>[];
+  double? last;
+  void frame(double now) {
+    if (last case final previous?) gaps.add(now - previous);
+    last = now;
+    if (gaps.length < 30) {
+      web.window.requestAnimationFrame(frame.toJS);
+    } else {
+      gaps.sort();
+      done.complete(1000 / gaps[gaps.length ~/ 2]);
+    }
+  }
+
+  web.window.requestAnimationFrame(frame.toJS);
+  return done.future;
+}

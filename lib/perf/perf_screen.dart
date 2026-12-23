@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:checklist_core/checklist_core.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'perf.dart';
-import 'platform.dart';
 
 /// Shows what the app has measured since it started (or since Reset), in the
 /// order of what's usually slow: loading the page, then calls, then drawing.
@@ -27,7 +27,8 @@ class _PerfScreenState extends State<PerfScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _copy() async {
-    await copyToClipboard(reportJson(pretty: true));
+    await Clipboard.setData(ClipboardData(text: reportJson(pretty: true)));
+    if (!mounted) return;
     _message('Copied report');
   }
 
@@ -175,6 +176,10 @@ String summarize(Map<String, Object?> report) {
   b.writeln(
     '  frames ${frames['count']}, over 16ms ${frames['over16ms']}, '
     'over 33ms ${frames['over33ms']}',
+  );
+  b.writeln(
+    '  slow ${frames['slow']} (longer than one refresh at '
+    '${frames['refreshRate']}Hz)',
   );
   b.writeln('  total   ${_dist(frames['total'])}');
   b.writeln('  build   ${_dist(frames['build'])}');
