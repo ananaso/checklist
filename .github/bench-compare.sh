@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs tool/perf/bench.js against two images on this machine, one after the other, and appends the second's figures,
-# compared with the first's, to a Markdown file. CI runs it on pull requests; it also works locally:
+# compared with the first's, to a Markdown file. The counts and sizes that got worse are listed in
+# build/perf/regressions.txt. CI runs it on pull requests; it also works locally:
 #
 #   .github/bench-compare.sh ghcr.io/ananaso/checklist:main checklist build/perf/summary.md
 set -euo pipefail
@@ -30,4 +31,4 @@ run() { # <image> <label> [bench.js options]
 }
 
 run "$baseline" published
-run "$image" change --compare "$results/published.json" --markdown "$out"
+run "$image" change --compare "$results/published.json" --markdown "$out" --regressions "$results/regressions.txt"

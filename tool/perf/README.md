@@ -61,7 +61,9 @@ In a browser console, `window.checklistPerf()` returns the same as JSON and
 
 A rough guide while working on a change, or on a pull request: CI runs it
 against the published image and the new one and puts both in the job summary.
-It never fails the run.
+It never fails the run. The pull request also gets a **performance** check,
+which turns grey (neutral, blocking nothing) if a count of calls or a download
+size is over 5% worse, or the benchmark didn't run. Times don't affect it.
 
 ```sh
 flutter build web --release --no-web-resources-cdn

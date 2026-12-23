@@ -22,6 +22,8 @@
 //   --runs N          page loads per kind (default 5)
 //   --compare FILE    print the change against an earlier result
 //   --markdown FILE   also append the results (and change) to FILE as Markdown
+//   --regressions FILE  with --compare, write the counts and sizes that got
+//                     worse to FILE, one a line (empty if none did)
 //   --url URL         use a server that is already running instead of
 //                     starting one (must run with --no-auth)
 //
@@ -291,6 +293,19 @@ function printResults(result, baseline) {
 // Counts barely move between runs, so a change in one means something; times do.
 const isCount = (key) => /(callsPerTap|refetches\w*|fetches\w*|KB)$/.test(key);
 
+// More than 5% up, and by at least half a call or 1 KB so that tiny figures
+// don't trip it.
+function regressions(result, baseline) {
+  const old = new Map(flatten(baseline.results));
+  return flatten(result.results)
+    .filter(([key, value]) => {
+      const before = old.get(key);
+      return isCount(key) && typeof before === 'number' && typeof value === 'number' &&
+        value > before * 1.05 && value - before >= (key.endsWith('KB') ? 1 : 0.5);
+    })
+    .map(([key, value]) => `${key} ${old.get(key)} -> ${value}`);
+}
+
 function markdown(result, baseline) {
   const old = new Map(baseline ? flatten(baseline.results) : []);
   const table = (title, rows) => {
@@ -334,6 +349,9 @@ function markdown(result, baseline) {
     const baseline = args.compare ? JSON.parse(fs.readFileSync(args.compare, 'utf8')) : null;
     printResults(result, baseline);
     if (args.markdown) fs.appendFileSync(args.markdown, markdown(result, baseline));
+    if (args.regressions && baseline) {
+      fs.writeFileSync(args.regressions, regressions(result, baseline).map((line) => `${line}\n`).join(''));
+    }
     console.log(`\nSaved ${path.relative(root, file)}`);
   } finally {
     await browser?.close();

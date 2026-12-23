@@ -14,7 +14,7 @@ nothing new to run, and nothing on the server changes: the file is on the volume
   network ([0001](0001-isolated-container-network.md)), for one household's app.
 - **JSON lines in the server log.** Little code, but no history to compare with, and nothing says when to look.
 - **Failing CI on the benchmark.** It runs a browser that isn't the one people use, without the login, on a shared
-  runner. It reports; it doesn't judge.
+  runner. It reports, and marks a pull request neutral when calls or download sizes grow; it blocks nothing.
 - **Push notifications.** The server makes no outbound connections, and a dot in the app is enough.
 
 **What is not collected.** No user names, list or item titles or ids, addresses or browser names. A device is a random
