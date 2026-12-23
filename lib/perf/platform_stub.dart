@@ -13,6 +13,9 @@ Map<String, Object?> browserInfo() => const {};
 /// `window.checklistPerfReset()` clear it, for tools and the browser console.
 void exposePerfHooks(String Function() report, void Function() reset) {}
 
+/// Only browsers have beacons.
+bool sendBeacon(Uri uri, String json) => false;
+
 /// The screen's refresh rate in Hz, as the system reports it.
 Future<double?> measureRefreshRate() async =>
     PlatformDispatcher.instance.displays.firstOrNull?.refreshRate;

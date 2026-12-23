@@ -76,6 +76,12 @@ void exposePerfHooks(String Function() report, void Function() reset) {
   web.window.setProperty('checklistPerfReset'.toJS, reset.toJS);
 }
 
+/// Queues [json] to be posted to [uri] even if the page is closing.
+bool sendBeacon(Uri uri, String json) => web.window.navigator.sendBeacon(
+  '$uri',
+  web.Blob([json.toJS].toJS, web.BlobPropertyBag(type: 'application/json')),
+);
+
 /// The screen's refresh rate in Hz.
 Future<double?> measureRefreshRate() {
   // Flutter's web engine always says 60, so time some animation frames.

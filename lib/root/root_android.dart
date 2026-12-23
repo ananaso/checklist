@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../app.dart';
 import '../perf/perf.dart';
+import '../perf/uploader.dart';
 import '../server/log_out.dart';
 import '../server/login_screen.dart';
 import '../server/server_address.dart';
@@ -171,17 +172,19 @@ class _ConnectedState extends State<_Connected> {
         Provider<ChecklistStore>.value(value: _store),
         Provider<LogOut>.value(value: LogOut(_logOut)),
       ],
-      child: RefreshOnResume(
-        onResume: _checkVersion,
-        child: ChecklistApp(
-          navigatorKey: _navigator,
-          builder: (context, child) => mismatch == null
-              ? child!
-              : _VersionMismatch(
-                  server: mismatch.server,
-                  onRetry: _checkVersion,
-                  onChangeServer: widget.onDisconnect,
-                ),
+      child: PerfUpload(
+        child: RefreshOnResume(
+          onResume: _checkVersion,
+          child: ChecklistApp(
+            navigatorKey: _navigator,
+            builder: (context, child) => mismatch == null
+                ? child!
+                : _VersionMismatch(
+                    server: mismatch.server,
+                    onRetry: _checkVersion,
+                    onChangeServer: widget.onDisconnect,
+                  ),
+          ),
         ),
       ),
     );

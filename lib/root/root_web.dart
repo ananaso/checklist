@@ -5,6 +5,7 @@ import 'package:web/web.dart' as web;
 
 import '../app.dart';
 import '../perf/perf.dart';
+import '../perf/uploader.dart';
 
 /// Connects to the checklist server the page was loaded from.
 class ChecklistRoot extends StatelessWidget {
@@ -19,7 +20,7 @@ class ChecklistRoot extends StatelessWidget {
         perf: perf,
       ),
       dispose: (context, store) => store.close(),
-      child: const RefreshOnResume(child: ChecklistApp()),
+      child: const PerfUpload(child: RefreshOnResume(child: ChecklistApp())),
     );
   }
 }
