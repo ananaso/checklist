@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:checklist_server/checklist_server.dart';
 import 'package:checklist_server/healthcheck.dart';
+import 'package:checklist_server/perf_store.dart';
 import 'package:drift/native.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -27,6 +28,12 @@ Future<void> main(List<String> arguments) async {
       help: 'Path of the SQLite database file (created if missing). Required.',
     )
     ..addOption('web-root', help: 'Also serve the web app from this directory.')
+    ..addOption(
+      'perf-database',
+      help:
+          'Keep the timings the apps send in this SQLite file (created if '
+          'missing). Without it, none are kept.',
+    )
     ..addFlag(
       'no-auth',
       negatable: false,
@@ -116,8 +123,17 @@ Future<void> main(List<String> arguments) async {
   // Open (and migrate) now, so a broken database fails at startup.
   await database.customSelect('SELECT 1').get();
 
+  final perfFile = options.option('perf-database');
+  final perf = perfFile == null
+      ? null
+      : await PerfStore.openFile(
+          perfFile,
+          serverBuild: Platform.environment['CHECKLIST_BUILD'] ?? 'dev',
+        );
+
   final server = ChecklistServer(
     database,
+    perf: perf,
     requireUser: !noAuth,
     webRoot: options.option('web-root'),
   );
@@ -142,6 +158,7 @@ Future<void> main(List<String> arguments) async {
     print('Shutting down ($signal)');
     await http.close();
     await server.close();
+    await perf?.close();
     await database.close();
     exit(0);
   }

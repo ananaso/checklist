@@ -13,18 +13,22 @@ import 'package:shelf_static/shelf_static.dart';
 import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'perf_store.dart';
+
 /// Requests larger than this are refused. Backups are the largest bodies;
 /// this leaves room for many thousands of items.
 const maxBodyBytes = 20 * 1024 * 1024;
 
-/// Performance reports are a few tens of kilobytes.
-const maxPerfReportBytes = 512 * 1024;
+/// A batch of timings is a few kilobytes.
+const maxPerfBatchBytes = 64 * 1024;
 
 class ChecklistServer {
   /// Serves [store]. With [requireUser], every request must carry the
   /// `Remote-User` header the login proxy adds; turn it off only for local
   /// development. With [webRoot], also serves the web app's files from that
   /// directory (the container image serves the web build this way).
+  ///
+  /// With [perf], keeps the timings apps send to `api/perf`.
   ///
   /// `GET /healthz` answers `ok` without a login once [healthCheck] completes,
   /// or 503 if it throws or takes too long. By default it runs `SELECT 1` when
@@ -33,12 +37,14 @@ class ChecklistServer {
     this.store, {
     this.requireUser = true,
     this.webRoot,
+    this.perf,
     Future<void> Function()? healthCheck,
   }) : healthCheck = healthCheck ?? _defaultHealthCheck(store);
 
   final ChecklistStore store;
   final bool requireUser;
   final String? webRoot;
+  final PerfStore? perf;
   final Future<void> Function() healthCheck;
 
   static Future<void> Function() _defaultHealthCheck(ChecklistStore store) =>
@@ -75,11 +81,16 @@ class ChecklistServer {
     return (Request request) async {
       final path = request.url.path;
       if (path == 'healthz') return _health(request);
-      if (path == 'api/rpc' || path == 'api/events' || path == 'api/perf') {
+      if (const {
+        'api/rpc',
+        'api/events',
+        'api/perf',
+        'api/perf/ack',
+      }.contains(path)) {
         final refusal = _checkAccess(request);
         if (refusal != null) return refusal;
         if (path == 'api/events') return events(request);
-        if (path == 'api/perf') return _perfReport(request);
+        if (path.startsWith('api/perf')) return _perf(request);
         return _timed(request);
       }
       if (path.startsWith('api/')) return _error(404, 'notFound', 'Not found');
@@ -140,23 +151,41 @@ class ChecklistServer {
     );
   }
 
-  /// Logs a performance report the app sends (from its Performance screen),
-  /// so measurements from a phone can be read with `journalctl`.
-  Future<Response> _perfReport(Request request) async {
-    final refusal = _checkPost(request);
-    if (refusal != null) return refusal;
-    final bytes = await _readBody(request, maxPerfReportBytes);
-    if (bytes == null) {
-      return _error(413, RpcErrorType.badRequest, 'Report too large');
+  /// Takes batches of timings (`POST api/perf`), returns the trends and
+  /// slowdowns (`GET api/perf`) and accepts one (`POST api/perf/ack`).
+  Future<Response> _perf(Request request) async {
+    final perf = this.perf;
+    if (perf == null) {
+      return _error(404, 'notFound', 'Timings are not kept');
     }
-    final report = _tryDecode(bytes);
-    if (report is! Map) {
-      return _error(400, RpcErrorType.badRequest, 'Expected a JSON object');
+    final ack = request.url.path == 'api/perf/ack';
+    try {
+      if (!ack && request.method == 'GET') {
+        return _json(200, await perf.report());
+      }
+      final refusal = _checkPost(request);
+      if (refusal != null) return refusal;
+      final bytes = await _readBody(request, maxPerfBatchBytes);
+      if (bytes == null) {
+        return _error(413, RpcErrorType.badRequest, 'Too large');
+      }
+      final body = _tryDecode(bytes);
+      if (!ack) {
+        await perf.add(PerfBatch.fromJson(body));
+      } else if (body case {'id': final int id}) {
+        if (!await perf.acknowledge(id)) {
+          return _error(404, 'notFound', 'No such slowdown');
+        }
+      } else {
+        return _error(400, RpcErrorType.badRequest, 'Expected {id}');
+      }
+      return Response(204);
+    } on FormatException catch (e) {
+      return _error(400, RpcErrorType.badRequest, e.message);
+    } catch (e, stackTrace) {
+      print('Error in ${request.url.path}: $e\n$stackTrace');
+      return _error(500, RpcErrorType.internal, 'Server error');
     }
-    final user = request.headers['remote-user'] ?? '-';
-    final agent = request.headers['user-agent'] ?? '-';
-    print('perf-report $user [$agent]: ${jsonEncode(report)}');
-    return Response(204);
   }
 
   Response? _checkPost(Request request) {

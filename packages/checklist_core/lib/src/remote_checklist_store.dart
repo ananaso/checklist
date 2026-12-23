@@ -216,12 +216,6 @@ class RemoteChecklistStore implements ChecklistStore {
     return sample;
   }
 
-  /// Sends the performance report to the server's log.
-  Future<void> uploadPerfReport(String json) async {
-    final status = await sendPerfBatch(json);
-    if (status != 204) throw RemoteStoreException('Upload failed ($status)');
-  }
-
   // Performance. None of these are calls to measure, and a refusal mustn't
   // send the user to log in: they happen behind their back.
 

@@ -75,6 +75,8 @@ out="$(rpc createChecklist '{"title": "Smoke"}' -H 'Remote-User: smoke')"
 check "createChecklist status" 200 "${out##*$'\n'}"
 check "createChecklist title" Smoke "$(jq -r .result.title <<<"${out%$'\n'*}")"
 check "checklists" Smoke "$(titles)"
+# the image keeps timings, in a second database on the volume
+check "/api/perf status" 200 "$(status /api/perf -H 'Remote-User: smoke')"
 
 # SIGTERM stops it cleanly, and the checklist is still there afterwards
 docker stop "$name" >/dev/null

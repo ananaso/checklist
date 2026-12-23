@@ -1,9 +1,7 @@
 import 'dart:convert';
 
-import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
 import 'perf.dart';
 
@@ -32,17 +30,6 @@ class _PerfScreenState extends State<PerfScreen> {
     _message('Copied report');
   }
 
-  Future<void> _upload() async {
-    final store = Provider.of<ChecklistStore>(context, listen: false);
-    if (store is! RemoteChecklistStore) return;
-    try {
-      await store.uploadPerfReport(reportJson());
-      _message('Sent to the server log');
-    } catch (error) {
-      _message('Send failed: $error');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -63,10 +50,6 @@ class _PerfScreenState extends State<PerfScreen> {
             spacing: 8,
             children: [
               FilledButton(onPressed: _copy, child: const Text('Copy')),
-              FilledButton.tonal(
-                onPressed: _upload,
-                child: const Text('Send to server'),
-              ),
               OutlinedButton(
                 onPressed: () {
                   perf.reset();

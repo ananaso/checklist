@@ -65,8 +65,11 @@ COPY --from=web /src/build/web/ /app/web/
 RUN install -d -o 10001 -g 10001 -m 0700 /var/lib/checklist
 ARG VERSION=dev
 LABEL org.opencontainers.image.version=$VERSION
+# Stamped on the timings the apps send, to tell which build made them slower.
+ENV CHECKLIST_BUILD=$VERSION
 USER 10001:10001
 EXPOSE 8080
 # No HEALTHCHECK: Podman drops it from OCI images; the Quadlet runs `/app/bin/server healthcheck` (HealthCmd=)
 ENTRYPOINT ["/app/bin/server"]
-CMD ["--listen", "0.0.0.0:8080", "--database", "/var/lib/checklist/checklist.sqlite", "--web-root", "/app/web"]
+CMD ["--listen", "0.0.0.0:8080", "--database", "/var/lib/checklist/checklist.sqlite", "--web-root", "/app/web", \
+     "--perf-database", "/var/lib/checklist/perf.sqlite"]

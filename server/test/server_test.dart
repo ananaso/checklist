@@ -210,23 +210,6 @@ void main() {
     expect(fetches['unchanged'], greaterThan(0));
   });
 
-  test('a report can be sent to the server log', () async {
-    final store = connect('you');
-    await store.uploadPerfReport(jsonEncode({'marks': {}}));
-    final badStatus = await http.post(
-      api.resolve('perf'),
-      headers: {'Remote-User': 'you', 'Content-Type': 'application/json'},
-      body: '[1]',
-    );
-    expect(badStatus.statusCode, 400);
-    final unauthorized = await http.post(
-      api.resolve('perf'),
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    );
-    expect(unauthorized.statusCode, 401);
-  });
-
   test('requests without the login proxy\'s header are refused', () async {
     var unauthorized = 0;
     final store = connect(null, onUnauthorized: () => unauthorized++);
