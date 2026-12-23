@@ -268,19 +268,7 @@ checklist block is left to add: the gateway's setup has already installed and im
 Open `https://checklist.example.com`. You should be sent to the Authelia login page, then back to an empty checklist
 app.
 
-### 4. Bring over your Android checklists
-
-Only for a phone whose app kept its own lists (versions before 2.0.0). Install the new release over the old app;
-uninstalling it first would delete the lists.
-
-1. In the Android app, before connecting: **Export checklists on this phone**, and save the file.
-2. Enter `checklist.example.com`, and log in with **Remember me** ticked.
-3. ⋮ → **Import**, choose the file, confirm **Replace**.
-
-Import replaces everything on the server, so do it before you both start adding lists. If the server already has
-lists you want to keep, don't import: it can't merge them.
-
-### 5. On each phone
+### 4. On each phone
 
 1. Open `https://checklist.example.com` in Safari (or Chrome on Android).
 2. Log in with **Remember me** ticked, which keeps you logged in for 3 months.
@@ -291,8 +279,8 @@ lists you want to keep, don't import: it can't merge them.
 ## Updating
 
 The image updates itself, server and web app together, so the web app never talks to an older server. Reload it
-to see a new version. The Android app is updated by installing a new release; it needs the same major version as the
-server ([Versions](../README.md#versions)). To update at once rather than within the hour: `sudo podman auto-update`.
+to see a new version. To update at once rather than within the hour: `sudo podman auto-update`. The Android app is updated by installing a new release; it needs the same major version as the
+server ([Versions](../README.md#versions)).
 
 When a change touches the files in `deploy/`, pull the checkout, repeat the `cp` or `install` commands for the
 changed files and run `sudo systemctl daemon-reload` (and `sudo systemctl restart checklist` for

@@ -101,6 +101,6 @@ repository secrets, which a workflow on any branch can read.
 | `ANDROID_CERT_SHA256` | variable | the certificate's `SHA256` line from `keytool -list -v -keystore release.jks` |
 
 Use the keystore that signed the app already on the phone, and keep a backup of
-it: Android refuses an update signed with another key, and uninstalling the app
-to get past that deletes its checklists. The workflow publishes nothing unless
+it: Android refuses an update signed with another key until the old app is
+uninstalled. The workflow publishes nothing unless
 the APK is signed with the `ANDROID_CERT_SHA256` certificate.

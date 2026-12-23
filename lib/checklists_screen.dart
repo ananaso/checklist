@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:checklist/app.dart';
-import 'package:checklist/backup.dart';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
@@ -200,7 +199,16 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     final database = Provider.of<ChecklistStore>(context, listen: false);
     try {
       final json = await database.exportBackup();
-      if (await saveBackup(json)) _showMessage('Exported checklists');
+      final now = DateTime.now();
+      String two(int n) => n.toString().padLeft(2, '0');
+      final saved = await FilePicker.saveFile(
+        fileName:
+            'checklists-${now.year}-${two(now.month)}-${two(now.day)}.json',
+        bytes: utf8.encode(json),
+        mimeType: 'application/json',
+        dialogTitle: 'Export checklists',
+      );
+      if (saved != null) _showMessage('Exported checklists');
     } catch (error) {
       _showMessage('Export failed: $error');
     }
