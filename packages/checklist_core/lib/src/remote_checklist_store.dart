@@ -23,9 +23,10 @@ class RemoteStoreException implements Exception {
 
 /// A [ChecklistStore] that runs every call on the checklist server.
 ///
-/// Streams fetch their data when listened to, and again whenever the server
-/// reports a change (from this client or another one) over its events
-/// WebSocket, so everyone sees the same lists live.
+/// Streams fetch their data when listened to, and again after a change that
+/// can alter it: this client's once the call returns, anyone else's when the
+/// server reports it over its events WebSocket, so everyone sees the same
+/// lists live. Ticks show in [watchCheckedItemIds] before they're saved.
 class RemoteChecklistStore implements ChecklistStore {
   /// How long a call may take before it counts as failed, so a bad connection
   /// shows an error rather than waiting forever.
@@ -61,8 +62,28 @@ class RemoteChecklistStore implements ChecklistStore {
       ? null
       : SettleTracker(perf!);
 
-  /// Fires whenever data may have changed and streams should fetch again.
-  final _changes = StreamController<void>.broadcast();
+  /// Fires whenever data may have changed and streams should fetch again, with
+  /// the method that changed it, or null if anything may have changed.
+  final _changes = StreamController<String?>.broadcast();
+
+  /// How many times [_changes] has fired. Watches share a fetch only if it
+  /// began since the last time.
+  var _generation = 0;
+
+  /// The fetches under way, by method and arguments.
+  final _fetches = <String, ({int generation, Future<_Fetched> result})>{};
+
+  /// Tells this client's changes apart from others' in the server's notices.
+  final _clientId = Random().nextInt(0x7fffffff).toRadixString(36);
+  var _changesSent = 0;
+
+  /// The ids of this client's latest changes. Their notices are ignored: the
+  /// answer to the call already says to fetch again.
+  final _ownChanges = <String>{};
+
+  /// Ticks still being saved, and the watches showing each list's checks.
+  final _savingTicks = <_Tick>{};
+  final _checkWatches = <_CheckWatch>{};
 
   var _closed = false;
   bool _eventsStarted = false;
@@ -100,8 +121,9 @@ class RemoteChecklistStore implements ChecklistStore {
     await _changes.close();
   }
 
-  void _notify() {
-    if (!_changes.isClosed) _changes.add(null);
+  void _notify([String? method]) {
+    _generation++;
+    if (!_changes.isClosed) _changes.add(method);
   }
 
   // Calls.
@@ -112,7 +134,37 @@ class RemoteChecklistStore implements ChecklistStore {
     String? fetchCause,
     void Function(RpcSample sample)? onSample,
   ]) async {
-    final requestBody = jsonEncode({'method': method, 'args': args});
+    if (!mutatingMethods.contains(method)) {
+      return _send(method, args, fetchCause: fetchCause, onSample: onSample);
+    }
+    final change = '$_clientId-${_changesSent++}';
+    _ownChanges.add(change);
+    if (_ownChanges.length > 100) _ownChanges.remove(_ownChanges.first);
+    var succeeded = false;
+    try {
+      final result = await _send(method, args, change: change);
+      succeeded = true;
+      return result;
+    } finally {
+      // A call that seemed to fail may still have changed the data, so listen
+      // for its notice, and look now too.
+      if (!succeeded) _ownChanges.remove(change);
+      _notify(method);
+    }
+  }
+
+  Future<Json> _send(
+    String method,
+    Map<String, Json> args, {
+    String? change,
+    String? fetchCause,
+    void Function(RpcSample sample)? onSample,
+  }) async {
+    final requestBody = jsonEncode({
+      'method': method,
+      'args': args,
+      'change': ?change,
+    });
     final startMs = perf?.now() ?? 0;
     final http.Response response;
     try {
@@ -171,7 +223,6 @@ class RemoteChecklistStore implements ChecklistStore {
             serverMs: sample.serverMs,
           );
         }
-        _notify();
       }
       return body['result'];
     }
@@ -265,20 +316,59 @@ class RemoteChecklistStore implements ChecklistStore {
 
   // Live updates.
 
-  /// A stream of [method]'s result, fetched on listen and after every change.
-  /// Results equal to the previous one aren't emitted again.
+  /// Fetches [method]'s result, joining a fetch already under way if nothing
+  /// has changed since it began.
+  Future<_Fetched> _fetch(String method, Map<String, Json> args, String cause) {
+    final key = jsonEncode([method, args]);
+    final generation = _generation;
+    if (_fetches[key] case final fetch? when fetch.generation == generation) {
+      return fetch.result;
+    }
+    Future<_Fetched> run() async {
+      RpcSample? sample;
+      try {
+        final result = await _call(method, args, cause, (s) => sample = s);
+        return (result: result, sample: sample, generation: generation);
+      } finally {
+        if (_fetches[key]?.generation == generation) _fetches.remove(key);
+      }
+    }
+
+    final result = run();
+    _fetches[key] = (generation: generation, result: result);
+    return result;
+  }
+
+  /// A stream of [method]'s result, fetched on listen and after every change
+  /// that can alter it. Results equal to the previous one aren't emitted
+  /// again. With [checks], ticks not yet in the fetched result are added to it.
   Stream<T> _watch<T>(
     String method,
     Map<String, Json> args,
-    T Function(Json result) decode,
-  ) {
+    T Function(Json result) decode, {
+    _CheckWatch? checks,
+  }) {
     late final StreamController<T> controller;
-    StreamSubscription<void>? changes;
-    String? last;
+    StreamSubscription<String?>? changes;
+    ({Json result, int generation})? fetched;
+    String? lastFetched;
+    String? shown;
     var loading = false;
     var stale = false;
-    var emitted = false;
     final watch = Object();
+
+    void show() {
+      final current = fetched;
+      if (current == null || controller.isClosed) return;
+      final value = checks == null
+          ? current.result
+          : checks.apply(current.result, current.generation);
+      final encoded = jsonEncode(value);
+      if (encoded == shown) return;
+      shown = encoded;
+      controller.add(decode(value));
+      _noteShown(method);
+    }
 
     Future<void> load(String cause) async {
       // Changes during a fetch trigger one more fetch once it's done, so the
@@ -292,14 +382,18 @@ class RemoteChecklistStore implements ChecklistStore {
       try {
         do {
           stale = false;
-          RpcSample? sample;
-          final result = await _call(method, args, why, (s) => sample = s);
+          final (:result, :sample, :generation) = await _fetch(
+            method,
+            args,
+            why,
+          );
           // Only the first fetch is the screen opening.
           why = 'change';
           final encoded = jsonEncode(result);
-          final isNew = !controller.isClosed && encoded != last;
+          final isNew = !controller.isClosed && encoded != lastFetched;
           if (sample case final s?) {
-            perf?.fetched(s, changed: isNew);
+            // A shared fetch is one fetch, however many watches it serves.
+            if (s.changed == null) perf?.fetched(s, changed: isNew);
             _settle?.fetched(
               watch,
               startMs: s.startMs,
@@ -307,17 +401,16 @@ class RemoteChecklistStore implements ChecklistStore {
               serverMs: s.serverMs,
             );
           }
-          if (!isNew) continue;
-          last = encoded;
-          emitted = true;
-          controller.add(decode(result));
-          _noteShown(method);
+          if (controller.isClosed) break;
+          lastFetched = encoded;
+          fetched = (result: result, generation: generation);
+          show();
         } while (stale && !controller.isClosed);
       } catch (error, stackTrace) {
         // Before the first value there's nothing to show, so report it (this
         // also fails `.first`). After that, keep showing the last data; the
         // next change or reconnect fetches again.
-        if (!emitted && !controller.isClosed) {
+        if (fetched == null && !controller.isClosed) {
           controller.addError(error, stackTrace);
         }
       } finally {
@@ -329,11 +422,21 @@ class RemoteChecklistStore implements ChecklistStore {
       onListen: () {
         _startEvents();
         _settle?.watching(watch, method);
-        changes = _changes.stream.listen((_) => load('change'));
+        if (checks != null) {
+          checks.onChanged = show;
+          checks.ticks.addAll(
+            _savingTicks.where((t) => t.checklistId == checks.checklistId),
+          );
+          _checkWatches.add(checks);
+        }
+        changes = _changes.stream.listen((changed) {
+          if (changeAffects[changed]?.contains(method) ?? true) load('change');
+        });
         load('initial');
       },
       onCancel: () {
         _settle?.stopped(watch);
+        _checkWatches.remove(checks);
         return changes?.cancel();
       },
     );
@@ -370,7 +473,7 @@ class RemoteChecklistStore implements ChecklistStore {
           if (message is String && message.contains('"changed"')) {
             perf?.count('ws.changed');
             perf?.event('ws.changed');
-            _notify();
+            _onNotice(message);
           }
         }
       } catch (_) {
@@ -391,6 +494,25 @@ class RemoteChecklistStore implements ChecklistStore {
         milliseconds: min(delay.inMilliseconds * 2, maxDelay.inMilliseconds),
       );
     }
+  }
+
+  /// The server says something changed. Older servers don't say what.
+  void _onNotice(String message) {
+    Object? notice;
+    try {
+      notice = jsonDecode(message);
+    } on FormatException {
+      // Fetch everything, to be safe.
+    }
+    if (notice case {
+      'change': final String change,
+    } when _ownChanges.contains(change)) {
+      return;
+    }
+    _notify(switch (notice) {
+      {'method': final String method} => method,
+      _ => null,
+    });
   }
 
   // ChecklistStore.
@@ -518,15 +640,37 @@ class RemoteChecklistStore implements ChecklistStore {
     'checkedItemIds',
     {'checklistId': checklistId},
     (json) => (json as List).cast<int>().toSet(),
+    checks: _CheckWatch(checklistId),
   );
 
   @override
-  Future<void> setItemChecked(int checklistId, int itemId, bool checked) =>
-      _call('setItemChecked', {
+  Future<void> setItemChecked(int checklistId, int itemId, bool checked) async {
+    final tick = _Tick(checklistId, itemId, checked);
+    final watches = [
+      for (final w in _checkWatches)
+        if (w.checklistId == checklistId) w,
+    ];
+    _savingTicks.add(tick);
+    for (final watch in watches) {
+      watch.ticks.add(tick);
+      watch.onChanged();
+    }
+    try {
+      await _call('setItemChecked', {
         'checklistId': checklistId,
         'itemId': itemId,
         'checked': checked,
       });
+      tick.savedAt = _generation;
+    } catch (_) {
+      for (final watch in _checkWatches) {
+        if (watch.ticks.remove(tick)) watch.onChanged();
+      }
+      rethrow;
+    } finally {
+      _savingTicks.remove(tick);
+    }
+  }
 
   @override
   Future<void> setCheckedItemIds(int checklistId, Set<int> itemIds) => _call(
@@ -540,4 +684,44 @@ class RemoteChecklistStore implements ChecklistStore {
   @override
   Future<void> importBackup(String json) =>
       _call('importBackup', {'json': json});
+}
+
+/// The answer to a watch's fetch, with [RemoteChecklistStore._generation] as
+/// it was when the fetch began.
+typedef _Fetched = ({Json result, RpcSample? sample, int generation});
+
+/// A tick or untick this client asked for.
+class _Tick {
+  _Tick(this.checklistId, this.itemId, this.checked);
+
+  final int checklistId;
+  final int itemId;
+  final bool checked;
+
+  /// The generation from which fetches include it, once it's saved.
+  int? savedAt;
+}
+
+/// One watch of a list's checks.
+class _CheckWatch {
+  _CheckWatch(this.checklistId);
+
+  final int checklistId;
+
+  /// Ticks to show over the fetched checks, oldest first.
+  final ticks = <_Tick>[];
+
+  /// Shows the checks again, after [ticks] changed.
+  late void Function() onChanged;
+
+  /// The fetched checks with [ticks] applied, forgetting those that a fetch
+  /// begun at [generation] already includes.
+  Json apply(Json fetched, int generation) {
+    ticks.removeWhere((t) => (t.savedAt ?? generation + 1) <= generation);
+    final ids = (fetched as List).cast<int>().toSet();
+    for (final tick in ticks) {
+      tick.checked ? ids.add(tick.itemId) : ids.remove(tick.itemId);
+    }
+    return ids.toList()..sort();
+  }
 }

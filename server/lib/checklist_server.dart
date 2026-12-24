@@ -218,7 +218,8 @@ class ChecklistServer {
 
     final String method;
     final Map<String, Object?> args;
-    switch (_tryDecode(bytes)) {
+    final call = _tryDecode(bytes);
+    switch (call) {
       case {'method': final String m, 'args': final Map<String, Object?> a}:
         method = m;
         args = a;
@@ -245,13 +246,21 @@ class ChecklistServer {
         '$user: $method '
         '(${(stopwatch.elapsedMicroseconds / 1000).toStringAsFixed(1)} ms)',
       );
-      _broadcastChange();
+      _broadcastChange(method, switch (call) {
+        {'change': final String id} when id.length <= 64 => id,
+        _ => null,
+      });
     }
     return _json(200, {'result': result});
   }
 
-  void _broadcastChange() {
-    final message = jsonEncode({'type': 'changed'});
+  /// [change] is the caller's own id for it, so it can ignore the notice.
+  void _broadcastChange(String method, String? change) {
+    final message = jsonEncode({
+      'type': 'changed',
+      'method': method,
+      'change': ?change,
+    });
     for (final client in _clients.toList()) {
       try {
         client.sink.add(message);

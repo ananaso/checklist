@@ -13,7 +13,7 @@ there's nothing to set up or remember. Look in this order:
 | Timing | From → to |
 | --- | --- |
 | Starting up | page or app start → the lists show. Skipped if you had to log in. |
-| Actions (ticking, saving, …) | tap → the change is on screen |
+| Actions (ticking, saving, …) | tap → the server's copy of the change is back (a tick shows before that) |
 | Loading a screen | asking for its data → having it |
 | Slow frames | share of frames that took longer than one refresh of the screen |
 

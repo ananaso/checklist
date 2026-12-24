@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:checklist_core/checklist_core.dart';
+import 'package:checklist_core/protocol.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -22,6 +25,88 @@ void main() {
 
   Future<List<String>> view(Checklist checklist) async =>
       shape(await db.watchChecklistSections(checklist.id).first);
+
+  test('changes alter only the queries they say they affect', () async {
+    final group = await db.createGroup('Sport');
+    final base = await list('Base', ['Bib shorts', 'Bottles']);
+    final child = await list('Child', ['Helmet', 'Lights']);
+    final grandchild = await list('Grandchild', ['Gloves']);
+    await db.setChecklistGroup(base.id, group.id);
+    await db.setChecklistParents(child.id, [base.id]);
+    await db.setChecklistParents(grandchild.id, [child.id]);
+    final items = await db.getChecklistItems(child.id);
+    await db.setItemChecked(child.id, items.first.id, true);
+    final backup = await db.exportBackup();
+
+    // What watches of the lists [ids] and of the home screen show, by query.
+    Future<Map<String, String>> snapshot(List<int> ids) async {
+      Future<String> each(String method, String argument) async => jsonEncode([
+        for (final id in ids)
+          [
+            id,
+            await dispatchRpc(db, method, {argument: id}),
+          ],
+      ]);
+      return {
+        'checklists': jsonEncode(await dispatchRpc(db, 'checklists', {})),
+        'groups': jsonEncode(await dispatchRpc(db, 'groups', {})),
+        'checklistSections': await each('checklistSections', 'id'),
+        'checkedItemIds': await each('checkedItemIds', 'checklistId'),
+      };
+    }
+
+    final changes = <(String, Future<Object?> Function())>[
+      ('createChecklist', () => db.createChecklist('New')),
+      ('renameChecklist', () => db.renameChecklist(base.id, 'Renamed')),
+      ('setChecklistFavorite', () => db.setChecklistFavorite(base.id, true)),
+      ('setChecklistGroup', () => db.setChecklistGroup(child.id, group.id)),
+      ('createGroup', () => db.createGroup('Travel')),
+      ('renameGroup', () => db.renameGroup(group.id, 'Outdoors')),
+      ('setGroupCollapsed', () => db.setGroupCollapsed(group.id, true)),
+      (
+        'setItemChecked',
+        () => db.setItemChecked(child.id, items.last.id, true),
+      ),
+      ('setCheckedItemIds', () => db.setCheckedItemIds(child.id, {})),
+      (
+        'saveChecklistItems',
+        () => db.saveChecklistItems(base.id, [(id: null, title: 'Socks')]),
+      ),
+      ('setChecklistParents', () => db.setChecklistParents(grandchild.id, [])),
+      (
+        'splitChecklist',
+        () => db.splitChecklist(
+          child.id,
+          {items.first.id},
+          title: 'Split',
+          direction: SplitDirection.child,
+        ),
+      ),
+      ('deleteGroup', () => db.deleteGroup(group.id)),
+      (
+        'deleteChecklist',
+        () => db.deleteChecklist(base.id, copyToChildren: true),
+      ),
+      ('importBackup', () => db.importBackup(backup)),
+    ];
+    expect({for (final (method, _) in changes) method}, mutatingMethods);
+
+    for (final (method, change) in changes) {
+      final ids = [for (final c in await db.watchChecklists().first) c.id];
+      final before = await snapshot(ids);
+      await change();
+      final after = await snapshot(ids);
+      final altered = {
+        for (final query in after.keys)
+          if (after[query] != before[query]) query,
+      };
+      expect(
+        changeAffects[method],
+        containsAll(altered),
+        reason: '$method altered $altered',
+      );
+    }
+  });
 
   test('a child shows its parent\'s items, then its own', () async {
     final cycling = await list('Cycling', ['Bib shorts', 'Water bottles']);

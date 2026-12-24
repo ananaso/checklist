@@ -188,6 +188,11 @@ void main() {
     final store = connect('you', perf: perf);
     final lists = store.watchChecklists().asBroadcastStream();
     await lists.first;
+    // Connecting the socket fetches once more, to catch up.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    int fetched(String key) => (perf.toJson()['fetches'] as Map)[key] as int;
+    final count = fetched('count');
+    final unchanged = fetched('unchanged');
 
     await store.createChecklist('Groceries');
     await until(lists, (l) => l.length == 1);
@@ -203,11 +208,103 @@ void main() {
     expect((json['settle'] as Map)['count'], 1);
     expect((json['marks'] as Map).keys, contains('firstData'));
     expect((json['counters'] as Map)['ws.connect'], 1);
-    // Our own change is announced twice (by us and by the server's socket),
-    // and the second fetch finds the data already up to date.
+    // One fetch for our change: its notice is ignored.
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    final fetches = perf.toJson()['fetches'] as Map<String, Object?>;
-    expect(fetches['unchanged'], greaterThan(0));
+    expect(fetched('count'), count + 1);
+    expect(fetched('unchanged'), unchanged);
+  });
+
+  test('a tick shows at once and fetches the checks once', () async {
+    final perf = PerfRecorder();
+    final store = connect('you', perf: perf);
+    final list = await store.createChecklist('Groceries');
+    await store.saveChecklistItems(list.id, [(id: null, title: 'Milk')]);
+    final item = (await store.getChecklistItems(list.id)).single;
+
+    // As on a list's screen: two watches of the checks, and the rest.
+    final seen = <Set<int>>[];
+    final also = <Set<int>>[];
+    final subscriptions = [
+      store.watchCheckedItemIds(list.id).listen(seen.add),
+      store.watchCheckedItemIds(list.id).listen(also.add),
+      store.watchChecklistSections(list.id).listen((_) {}),
+      store.watchChecklists().listen((_) {}),
+      store.watchGroups().listen((_) {}),
+    ];
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 200));
+    await settle();
+    perf.reset();
+
+    final saved = store.setItemChecked(list.id, item.id, true);
+    await Future<void>.delayed(Duration.zero);
+    expect(seen.last, {item.id});
+    expect(perf.toJson()['rpc'], isEmpty, reason: 'not saved yet');
+    await saved;
+    await settle();
+
+    expect(seen, [
+      <int>{},
+      {item.id},
+    ]);
+    expect(also, seen);
+    expect((perf.toJson()['fetches'] as Map)['count'], 1);
+    expect((perf.toJson()['settle'] as Map)['count'], 1);
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
+  });
+
+  test('a tick that can\'t be saved is taken back', () async {
+    final store = connect('you');
+    final list = await store.createChecklist('Groceries');
+    final seen = <Set<int>>[];
+    final subscription = store.watchCheckedItemIds(list.id).listen(seen.add);
+    await until(
+      Stream.periodic(const Duration(milliseconds: 10), (_) => seen.length),
+      (n) => n == 1,
+    );
+
+    // No such item, so the database refuses it.
+    await expectLater(
+      store.setItemChecked(list.id, 999, true),
+      throwsA(isA<RemoteStoreException>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(seen, [
+      <int>{},
+      {999},
+      <int>{},
+    ]);
+    await subscription.cancel();
+  });
+
+  test('others fetch only what a change can alter', () async {
+    final perf = PerfRecorder();
+    final you = connect('you');
+    final partner = connect('partner', perf: perf);
+    final list = await you.createChecklist('Groceries');
+    await you.saveChecklistItems(list.id, [(id: null, title: 'Milk')]);
+    final item = (await you.getChecklistItems(list.id)).single;
+
+    final checked = partner.watchCheckedItemIds(list.id).asBroadcastStream();
+    final subscriptions = [
+      checked.listen((_) {}),
+      partner.watchChecklists().listen((_) {}),
+      partner.watchGroups().listen((_) {}),
+    ];
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    perf.reset();
+
+    await you.setItemChecked(list.id, item.id, true);
+    await until(checked, (c) => c.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect((perf.toJson()['fetches'] as Map)['count'], 1);
+    for (final subscription in subscriptions) {
+      await subscription.cancel();
+    }
   });
 
   test('requests without the login proxy\'s header are refused', () async {
