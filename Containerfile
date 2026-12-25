@@ -5,7 +5,7 @@
 # for x64 only, while a clone works on arm64 too (the first `flutter` run fetches the Dart SDK for the host).
 # The Dart image is only a base here (Debian with git, curl and unzip, for every architecture); Flutter brings its
 # own Dart, which the Dart image's tag should match (both stages use the same tag).
-FROM docker.io/library/dart:3.15.0-118.1.beta AS web
+FROM docker.io/library/dart:3.14.4 AS web
 # Keep the two in step with releases_linux.json (https://docs.flutter.dev/install/archive). 3.50.4 bundles
 # Dart 3.14.4. Dependabot bumps the Dart image tags but not these: update them by hand in the same pull request,
 # to the Flutter release that bundles the new Dart (and the font hashes, see tool/fetch_fallback_fonts.sh).
@@ -31,7 +31,7 @@ RUN flutter build web --release --no-web-resources-cdn && cp -r /fonts build/web
 
 # The server, compiled ahead of time. The bundle holds bin/server and lib/ with the SQLite library that the
 # sqlite3 package's build hook downloads (and checks against a SHA-256 that the locked package version carries).
-FROM docker.io/library/dart:3.15.0-118.1.beta AS server
+FROM docker.io/library/dart:3.14.4 AS server
 WORKDIR /src/server
 COPY packages/checklist_core/pubspec.yaml /src/packages/checklist_core/
 COPY server/pubspec.yaml server/pubspec.lock ./
