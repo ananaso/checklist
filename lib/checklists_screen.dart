@@ -242,6 +242,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     if (mounted && _wide == true) _select(checklist);
     navigator.push(
       MaterialPageRoute(
+        fullscreenDialog: true,
         builder: (context) => EditChecklist(checklistId: checklist.id),
       ),
     );

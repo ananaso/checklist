@@ -103,6 +103,7 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
   void _edit() {
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
+        fullscreenDialog: true,
         builder: (context) => EditChecklist(checklistId: widget.checklist.id),
       ),
     );

@@ -457,12 +457,9 @@ class _EditChecklistState extends State<EditChecklist> {
               tooltip: 'Redo',
               onPressed: _redoStack.isEmpty ? null : _redo,
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: FilledButton(
-                onPressed: _loaded ? _save : null,
-                child: const Text('Save'),
-              ),
+            TextButton(
+              onPressed: _loaded ? _save : null,
+              child: const Text('Save'),
             ),
           ],
         ),

@@ -341,4 +341,20 @@ void main() {
     await tap(tester, find.byTooltip('Edit list'));
     expect(tester.testTextInput.isVisible, isTrue);
   });
+
+  testWidgets('Edit closes with an X, which asks before discarding', (
+    tester,
+  ) async {
+    await start(tester, _phone);
+    await tap(tester, find.text('Camping'));
+    await tap(tester, find.byTooltip('Edit list'));
+    await tester.enterText(find.byType(TextField), 'Unsaved');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tap(tester, find.byType(CloseButton));
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await tap(tester, find.text('Discard'));
+    expect(find.byType(EditChecklist), findsNothing);
+    expect(find.byType(ChecklistScreen), findsOneWidget);
+  });
 }
