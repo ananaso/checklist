@@ -74,7 +74,6 @@ class _LoginScreenState extends State<LoginScreen> {
       canPop: false,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
           automaticallyImplyLeading: false,
           title: const Text('Log in'),
           actions: [
@@ -92,9 +91,16 @@ class _LoginScreenState extends State<LoginScreen> {
         body: Column(
           children: [
             if (error != null)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text("Can't load the page: $error"),
+              Container(
+                width: double.infinity,
+                color: Theme.of(context).colorScheme.errorContainer,
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  "Can't load the page: $error",
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onErrorContainer,
+                  ),
+                ),
               ),
             Expanded(child: WebViewWidget(controller: _controller)),
           ],

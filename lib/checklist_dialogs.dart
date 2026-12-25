@@ -1,3 +1,4 @@
+import 'package:checklist/layout.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:checklist_core/checklist_core.dart';
@@ -31,6 +32,7 @@ Future<bool> deleteChecklistWithConfirmation(
             child: const Text('Cancel'),
           ),
           TextButton(
+            style: destructiveStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Delete'),
           ),
@@ -55,10 +57,12 @@ Future<bool> deleteChecklistWithConfirmation(
             child: const Text('Cancel'),
           ),
           TextButton(
+            style: destructiveStyle(context),
             onPressed: () => Navigator.of(context).pop(_ChildHandling.unlink),
             child: const Text('Delete, remove items'),
           ),
           TextButton(
+            style: destructiveStyle(context),
             onPressed: () => Navigator.of(context).pop(_ChildHandling.copy),
             child: const Text('Delete, keep items'),
           ),
@@ -272,6 +276,7 @@ Future<void> deleteGroupWithConfirmation(
           child: const Text('Cancel'),
         ),
         TextButton(
+          style: destructiveStyle(context),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Delete'),
         ),
@@ -439,6 +444,9 @@ class _SplitDialogState extends State<_SplitDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Split list'),
+      // Everything but the buttons scrolls, so a phone's keyboard can't squeeze
+      // the items out of sight.
+      scrollable: true,
       content: SizedBox(
         width: double.maxFinite,
         child: Column(
@@ -483,26 +491,19 @@ class _SplitDialogState extends State<_SplitDialog> {
                 errorText: _error,
               ),
             ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final item in widget.items)
-                    CheckboxListTile(
-                      title: Text(item.title),
-                      value: _chosen.contains(item.id),
-                      controlAffinity: ListTileControlAffinity.leading,
-                      onChanged: (value) => setState(() {
-                        if (value!) {
-                          _chosen.add(item.id);
-                        } else {
-                          _chosen.remove(item.id);
-                        }
-                      }),
-                    ),
-                ],
+            for (final item in widget.items)
+              CheckboxListTile(
+                title: Text(item.title),
+                value: _chosen.contains(item.id),
+                controlAffinity: ListTileControlAffinity.leading,
+                onChanged: (value) => setState(() {
+                  if (value!) {
+                    _chosen.add(item.id);
+                  } else {
+                    _chosen.remove(item.id);
+                  }
+                }),
               ),
-            ),
           ],
         ),
       ),
