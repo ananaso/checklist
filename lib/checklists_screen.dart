@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checklist/app.dart';
@@ -14,7 +15,8 @@ import 'package:provider/provider.dart';
 
 import 'package:checklist_core/checklist_core.dart';
 
-/// Home screen: every checklist in the app. Tap one to open it.
+/// Home screen: every checklist in the app, and the open one. A narrow window
+/// shows the open checklist on top of the lists, a wide one beside them.
 class ChecklistsScreen extends StatefulWidget {
   const ChecklistsScreen({super.key});
 
@@ -23,15 +25,84 @@ class ChecklistsScreen extends StatefulWidget {
 }
 
 class _ChecklistsScreenState extends State<ChecklistsScreen> {
-  late final Stream<List<Checklist>> _checklists = Provider.of<ChecklistStore>(
-    context,
-    listen: false,
-  ).watchChecklists();
+  final _navigator = GlobalKey<NavigatorState>();
 
-  late final Stream<List<ChecklistGroup>> _groups = Provider.of<ChecklistStore>(
-    context,
-    listen: false,
-  ).watchGroups();
+  /// Keeps the lists' scroll position when the layout changes.
+  final _listsKey = GlobalKey();
+  final List<StreamSubscription<void>> _subscriptions = [];
+
+  List<Checklist>? _checklists;
+  List<ChecklistGroup>? _groups;
+  Object? _checklistsError;
+  Object? _groupsError;
+
+  /// The open checklist, if any.
+  Checklist? _selected;
+
+  /// Whether [_checklists] has held [_selected], so that missing from it means
+  /// deleted rather than not fetched yet.
+  bool _selectedListed = false;
+
+  /// Whether the window was wide at the last build.
+  bool? _wide;
+
+  @override
+  void initState() {
+    super.initState();
+    final database = Provider.of<ChecklistStore>(context, listen: false);
+    _subscriptions.add(
+      database.watchChecklists().listen(
+        (checklists) => setState(() {
+          _checklists = checklists;
+          _checklistsError = null;
+          _followSelected(checklists);
+        }),
+        onError: (Object error) => setState(() => _checklistsError = error),
+      ),
+    );
+    _subscriptions.add(
+      database.watchGroups().listen(
+        (groups) => setState(() {
+          _groups = groups;
+          _groupsError = null;
+        }),
+        onError: (Object error) => setState(() => _groupsError = error),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final subscription in _subscriptions) {
+      subscription.cancel();
+    }
+    super.dispose();
+  }
+
+  /// Picks up a new name for the open checklist, and closes it once deleted.
+  void _followSelected(List<Checklist> checklists) {
+    final selected = _selected;
+    if (selected == null) return;
+    final current = checklists.where((c) => c.id == selected.id).firstOrNull;
+    if (current != null) {
+      _selected = current;
+      _selectedListed = true;
+    } else if (_selectedListed) {
+      _selected = null;
+    }
+  }
+
+  void _select(Checklist? checklist) {
+    setState(() {
+      _selected = checklist;
+      _selectedListed = _checklists?.any((c) => c.id == checklist?.id) ?? false;
+    });
+  }
+
+  /// Closes checklist [id], unless another has been opened since.
+  void _close(int id) {
+    if (mounted && _selected?.id == id) _select(null);
+  }
 
   Future<void> _createGroup() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
@@ -105,6 +176,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     String? groupTitle,
   }) {
     return ListTile(
+      selected: _wide == true && _selected?.id == checklist.id,
       contentPadding: indented
           ? const EdgeInsetsDirectional.only(start: 32, end: 16)
           : null,
@@ -139,11 +211,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
           ),
         ],
       ),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (context) => ChecklistScreen(checklist: checklist),
-        ),
-      ),
+      onTap: () => _select(checklist),
     );
   }
 
@@ -159,6 +227,8 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     );
     if (title == null) return;
     final checklist = await database.createChecklist(title);
+    // Beside the lists, the new one is also what's open once it has items.
+    if (mounted && _wide == true) _select(checklist);
     navigator.push(
       MaterialPageRoute(
         builder: (context) => EditChecklist(checklistId: checklist.id),
@@ -245,6 +315,8 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
       );
       if (confirmed != true) return;
       await database.importBackup(json);
+      // Another list may have the open one's id now.
+      if (mounted) _select(null);
       _showMessage('Imported checklists');
     } on FormatException catch (error) {
       _showMessage('Import failed: ${error.message}');
@@ -255,6 +327,89 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= twoPaneWidth;
+    final layoutChanged = _wide != null && _wide != wide;
+    _wide = wide;
+    final selected = _selected;
+    final lists = KeyedSubtree(key: _listsKey, child: _listsPane(context));
+    final open = selected == null
+        ? null
+        : ChecklistScreen(
+            key: ValueKey(selected.id),
+            checklist: selected,
+            onDeleted: () => _close(selected.id),
+          );
+    // This scaffold is the one that shows snack bars, so they appear once
+    // however many panes there are, and above the button.
+    return Scaffold(
+      body: NavigatorPopHandler<Object?>(
+        onPopWithResult: (_) => _navigator.currentState?.maybePop(),
+        child: Navigator(
+          key: _navigator,
+          // Resizing rearranges what's there; only opening and closing a
+          // checklist is animated.
+          transitionDelegate: layoutChanged
+              ? const _InstantTransitionDelegate()
+              : const DefaultTransitionDelegate<Object?>(),
+          pages: [
+            MaterialPage(
+              key: const ValueKey('lists'),
+              child: wide ? _twoPanes(context, lists, open) : lists,
+            ),
+            if (!wide && open != null)
+              MaterialPage(key: ValueKey(selected!.id), child: open),
+          ],
+          // Called for the back button, not for the changes to pages above.
+          onDidRemovePage: (page) {
+            final id = _selected?.id;
+            if (id != null && page.key == ValueKey(id)) _close(id);
+          },
+        ),
+      ),
+      floatingActionButtonLocation: wide
+          ? FloatingActionButtonLocation.startFloat
+          : FloatingActionButtonLocation.endFloat,
+      floatingActionButton: wide || selected == null
+          ? FloatingActionButton(
+              onPressed: _create,
+              tooltip: 'New checklist',
+              child: const Icon(Icons.add),
+            )
+          : null,
+    );
+  }
+
+  Widget _twoPanes(BuildContext context, Widget lists, Widget? open) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 360,
+          child: MediaQuery.removePadding(
+            context: context,
+            removeRight: true,
+            child: lists,
+          ),
+        ),
+        const VerticalDivider(width: 1),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeLeft: true,
+            child:
+                open ??
+                const Scaffold(
+                  body: StatusMessage(
+                    icon: Icons.checklist,
+                    title: 'Select a checklist',
+                  ),
+                ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _listsPane(BuildContext context) {
     final slow = hasSlowdowns(context);
     return Scaffold(
       appBar: AppBar(
@@ -273,7 +428,9 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               if (context.read<LogOut?>() case final logOut?)
                 PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
               PopupMenuItem(
-                onTap: () => Navigator.of(context).push(
+                // The menu's context is inside the panes' navigator, and this
+                // screen takes the whole window.
+                onTap: () => Navigator.of(context, rootNavigator: true).push(
                   MaterialPageRoute<void>(
                     builder: (context) => const PerfScreen(),
                   ),
@@ -290,52 +447,89 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
           ),
         ],
       ),
-      body: StreamBuilder(
-        stream: _groups,
-        builder: (context, groupsSnapshot) {
-          return StreamBuilder(
-            stream: _checklists,
-            builder: (context, snapshot) {
-              final groups = groupsSnapshot.data;
-              final checklists = snapshot.data;
-              final error = groupsSnapshot.error ?? snapshot.error;
-              if (error != null) return LoadError(error: error);
-              if (groups == null || checklists == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (checklists.isEmpty && groups.isEmpty) {
-                return const Center(child: Text('No checklists yet'));
-              }
-              // Favorites lead, from any group; then each group's other lists
-              // under its header, then the ungrouped ones.
-              final groupTitles = {for (final g in groups) g.id: g.title};
-              final rows = <Widget>[
-                for (final c in checklists)
-                  if (c.isFavorite)
-                    _checklistTile(c, groupTitle: groupTitles[c.groupId]),
-                for (final group in groups) ...[
-                  _groupHeader(
-                    group,
-                    checklists.where((c) => c.groupId == group.id).length,
-                  ),
-                  if (!group.isCollapsed)
-                    for (final c in checklists)
-                      if (c.groupId == group.id && !c.isFavorite)
-                        _checklistTile(c, indented: true),
-                ],
-                for (final c in checklists)
-                  if (!c.isFavorite && c.groupId == null) _checklistTile(c),
-              ];
-              return ListView(children: rows);
-            },
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _create,
-        tooltip: 'New checklist',
-        child: const Icon(Icons.add),
+      body: _lists(),
+    );
+  }
+
+  Widget _lists() {
+    final groups = _groups;
+    final checklists = _checklists;
+    final error = _groupsError ?? _checklistsError;
+    if (error != null) return LoadError(error: error);
+    if (groups == null || checklists == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (checklists.isEmpty && groups.isEmpty) {
+      return const StatusMessage(
+        icon: Icons.checklist,
+        title: 'No checklists yet',
+        detail: 'Tap + to make one.',
+      );
+    }
+    // Favorites lead, from any group; then each group's other lists under its
+    // header, then the ungrouped ones.
+    final groupTitles = {for (final g in groups) g.id: g.title};
+    final rows = <Widget>[
+      for (final c in checklists)
+        if (c.isFavorite) _checklistTile(c, groupTitle: groupTitles[c.groupId]),
+      for (final group in groups) ...[
+        _groupHeader(
+          group,
+          checklists.where((c) => c.groupId == group.id).length,
+        ),
+        if (!group.isCollapsed)
+          for (final c in checklists)
+            if (c.groupId == group.id && !c.isFavorite)
+              _checklistTile(c, indented: true),
+      ],
+      for (final c in checklists)
+        if (!c.isFavorite && c.groupId == null) _checklistTile(c),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        // Room below, so the button never covers the last row's menu.
+        padding: contentPadding(
+          constraints.maxWidth,
+          EdgeInsets.only(bottom: 88 + MediaQuery.paddingOf(context).bottom),
+        ),
+        children: rows,
       ),
     );
+  }
+}
+
+/// Shows the new pages and drops the old ones at once.
+class _InstantTransitionDelegate extends TransitionDelegate<Object?> {
+  const _InstantTransitionDelegate();
+
+  @override
+  Iterable<RouteTransitionRecord> resolve({
+    required List<RouteTransitionRecord> newPageRouteHistory,
+    required Map<RouteTransitionRecord?, RouteTransitionRecord>
+    locationToExitingPageRoute,
+    required Map<RouteTransitionRecord?, List<RouteTransitionRecord>>
+    pageRouteToPagelessRoutes,
+  }) {
+    final results = <RouteTransitionRecord>[];
+    // Exiting routes are keyed by the route they were above.
+    void exit(RouteTransitionRecord? below) {
+      final route = locationToExitingPageRoute[below];
+      if (route == null) return;
+      for (final record in [route, ...?pageRouteToPagelessRoutes[route]]) {
+        if (record.isWaitingForExitingDecision) {
+          record.markForComplete(record.route.currentResult);
+        }
+      }
+      results.add(route);
+      exit(route);
+    }
+
+    exit(null);
+    for (final route in newPageRouteHistory) {
+      if (route.isWaitingForEnteringDecision) route.markForAdd();
+      results.add(route);
+      exit(route);
+    }
+    return results;
   }
 }

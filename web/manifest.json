@@ -6,7 +6,6 @@
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
     "description": "Create checklists to help you remember things you need to do, repeatedly",
-    "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
         {

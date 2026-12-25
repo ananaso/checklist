@@ -9,17 +9,22 @@ import 'package:checklist_core/checklist_core.dart';
 /// One checklist: its items, with buttons to uncheck them all and edit the
 /// list, and a menu for the rest.
 class ChecklistScreen extends StatefulWidget {
-  const ChecklistScreen({super.key, required this.checklist});
+  const ChecklistScreen({
+    super.key,
+    required this.checklist,
+    required this.onDeleted,
+  });
 
   final Checklist checklist;
+
+  /// Closes this screen once the checklist is deleted from it.
+  final VoidCallback onDeleted;
 
   @override
   State<ChecklistScreen> createState() => _ChecklistScreenState();
 }
 
 class _ChecklistScreenState extends State<ChecklistScreen> {
-  late String _title = widget.checklist.title;
-
   /// Ids of the checked items, to disable "Uncheck all" when there are none.
   late final Stream<Set<int>> _checked = Provider.of<ChecklistStore>(
     context,
@@ -28,28 +33,29 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
 
   Future<void> _rename() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
+    final checklist = widget.checklist;
     final title = await showDialog<String>(
       context: context,
       builder: (context) => ChecklistNameDialog(
         heading: 'Rename checklist',
         confirmLabel: 'Rename',
-        initialTitle: _title,
+        initialTitle: checklist.title,
       ),
     );
-    if (title == null || title == _title) return;
-    await database.renameChecklist(widget.checklist.id, title);
-    if (mounted) setState(() => _title = title);
+    if (title == null || title == checklist.title) return;
+    await database.renameChecklist(checklist.id, title);
   }
 
   Future<void> _delete() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
-    final navigator = Navigator.of(context);
+    // Resizing the window meanwhile replaces this widget.
+    final onDeleted = widget.onDeleted;
     final deleted = await deleteChecklistWithConfirmation(
       context,
       database,
       widget.checklist,
     );
-    if (deleted) navigator.pop();
+    if (deleted) onDeleted();
   }
 
   /// Unchecks every item, offering to put the checks back.
@@ -106,7 +112,7 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_title),
+        title: Text(widget.checklist.title),
         actions: [
           StreamBuilder(
             stream: _checked,
