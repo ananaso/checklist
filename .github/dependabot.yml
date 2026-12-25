@@ -16,11 +16,23 @@ updates:
   - package-ecosystem: npm
     directory: /tool/perf
     schedule: { interval: weekly }
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      github-actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
   # Bumps the Dart image tags in the Containerfile. FLUTTER_VERSION and FLUTTER_COMMIT there are not bumped: set them
   # by hand in the same pull request, to the Flutter release that bundles the new Dart.
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+    groups:
+      docker-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
