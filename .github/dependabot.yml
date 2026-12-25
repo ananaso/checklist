@@ -32,11 +32,6 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
-    # Dependabot can propose a Dart beta as an ordinary minor update (3.15.0-118.1.beta), so only patch updates
-    # are left to it. Move to a new minor or major by hand, when a stable Flutter release bundles it.
-    ignore:
-      - dependency-name: library/dart
-        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       docker-minor-and-patch:
         patterns: ["*"]
