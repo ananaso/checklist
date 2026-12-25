@@ -1,15 +1,19 @@
 import 'dart:async';
 
 import 'package:checklist/app.dart';
+import 'package:checklist/layout.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class ChecklistView extends StatefulWidget {
-  const ChecklistView({super.key, required this.checklistId});
+  const ChecklistView({super.key, required this.checklistId, this.onEdit});
 
   final int checklistId;
+
+  /// Offered when there are no items to show.
+  final VoidCallback? onEdit;
 
   @override
   State<ChecklistView> createState() => _ChecklistViewState();
@@ -139,24 +143,47 @@ class _ChecklistViewState extends State<ChecklistView> {
       if (_error case final error?) return LoadError(error: error);
       return const Center(child: CircularProgressIndicator());
     }
+    if (_rows.isEmpty) {
+      return StatusMessage(
+        icon: Icons.checklist,
+        title: 'No items yet',
+        actions: [
+          if (widget.onEdit case final onEdit?)
+            FilledButton(onPressed: onEdit, child: const Text('Edit list')),
+        ],
+      );
+    }
+    // The bottom inset keeps the last item clear of the system navigation bar.
+    final padding = EdgeInsets.fromLTRB(
+      8,
+      8,
+      8,
+      8 + MediaQuery.paddingOf(context).bottom,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          _list(checked, contentPadding(constraints.maxWidth, padding)),
+    );
+  }
+
+  Widget _list(Set<int> checked, EdgeInsets padding) {
     return ListView.builder(
       controller: _scrollController,
       // Padding inside the list scrolls with it, so items are visible right up
-      // to the app bar and the screen's bottom edge. The bottom inset keeps
-      // the last item clear of the system navigation bar.
-      padding: EdgeInsets.fromLTRB(
-        32,
-        8,
-        32,
-        8 + MediaQuery.paddingOf(context).bottom,
-      ),
+      // to the app bar and the screen's bottom edge.
+      padding: padding,
       itemCount: _rows.length,
       itemBuilder: (context, index) {
         switch (_rows[index]) {
           case _HeaderRow(:final text):
             return Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
             );
           case _ItemRow(:final item):
             return CheckboxListTile(

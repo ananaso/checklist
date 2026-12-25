@@ -6,7 +6,8 @@ import 'package:provider/provider.dart';
 
 import 'package:checklist_core/checklist_core.dart';
 
-/// One checklist: its items, with buttons to rename, edit, or delete it.
+/// One checklist: its items, with buttons to uncheck them all and edit the
+/// list, and a menu for the rest.
 class ChecklistScreen extends StatefulWidget {
   const ChecklistScreen({super.key, required this.checklist});
 
@@ -93,6 +94,14 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
       ..showSnackBar(SnackBar(content: Text('Created "$title"')));
   }
 
+  void _edit() {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (context) => EditChecklist(checklistId: widget.checklist.id),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -108,38 +117,25 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.drive_file_rename_outline),
-            tooltip: 'Rename list',
-            onPressed: _rename,
-          ),
-          IconButton(
-            icon: const Icon(Icons.account_tree),
-            tooltip: 'Inherits from',
-            onPressed: _editParents,
-          ),
-          IconButton(
-            icon: const Icon(Icons.call_split),
-            tooltip: 'Split list',
-            onPressed: _split,
-          ),
-          IconButton(
             icon: const Icon(Icons.edit),
             tooltip: 'Edit list',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) =>
-                    EditChecklist(checklistId: widget.checklist.id),
-              ),
-            ),
+            onPressed: _edit,
           ),
-          IconButton(
-            icon: const Icon(Icons.delete),
-            tooltip: 'Delete list',
-            onPressed: _delete,
+          PopupMenuButton<void>(
+            tooltip: 'More',
+            itemBuilder: (context) => [
+              PopupMenuItem(onTap: _rename, child: const Text('Rename')),
+              PopupMenuItem(
+                onTap: _editParents,
+                child: const Text('Inherits from…'),
+              ),
+              PopupMenuItem(onTap: _split, child: const Text('Split…')),
+              PopupMenuItem(onTap: _delete, child: const Text('Delete')),
+            ],
           ),
         ],
       ),
-      body: ChecklistView(checklistId: widget.checklist.id),
+      body: ChecklistView(checklistId: widget.checklist.id, onEdit: _edit),
     );
   }
 }
