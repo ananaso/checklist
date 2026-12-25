@@ -262,7 +262,12 @@ class _EditChecklistState extends State<EditChecklist> {
       _loaded = true;
     });
     // A new, empty list almost certainly wants items typed in right away.
-    if (existing.isEmpty) _focusNode.requestFocus();
+    // The field takes focus only once it has been built as enabled.
+    if (existing.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    }
   }
 
   void _retry() {
@@ -494,6 +499,8 @@ class _EditChecklistState extends State<EditChecklist> {
           child: TextField(
             controller: _controller,
             focusNode: _focusNode,
+            // Items typed before the others arrive would end up above them.
+            enabled: _loaded,
             onSubmitted: _addItem,
             decoration: const InputDecoration(labelText: 'New item'),
           ),

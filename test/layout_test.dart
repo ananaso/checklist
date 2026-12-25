@@ -4,6 +4,7 @@ import 'package:checklist/app.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
 import 'package:checklist_core/checklist_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +20,7 @@ class _Store implements ChecklistStore {
   final _changes = StreamController<List<Checklist>>.broadcast();
   var lists = [_checklist(1, 'Camping'), _checklist(2, 'Chores')];
   var failItems = false;
+  var itemsPerList = 1;
 
   void change(List<Checklist> next) => _changes.add(lists = next);
 
@@ -35,13 +37,14 @@ class _Store implements ChecklistStore {
   Stream<List<ChecklistSection>> watchChecklistSections(int id) =>
       Stream.value([
         ChecklistSection(lists.firstWhere((c) => c.id == id), [
-          ChecklistItem(
-            id: id * 10,
-            createdAt: DateTime(2026),
-            checklistId: id,
-            title: 'Item of $id',
-            position: 0,
-          ),
+          for (var i = 0; i < itemsPerList; i++)
+            ChecklistItem(
+              id: id * 10 + i,
+              createdAt: DateTime(2026),
+              checklistId: id,
+              title: i == 0 ? 'Item of $id' : 'Item $i of $id',
+              position: i,
+            ),
         ]),
       ]);
 
@@ -92,6 +95,31 @@ void main() {
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  /// Android's predictive back gesture, from the screen's edge to letting go.
+  Future<void> swipeBack(WidgetTester tester) async {
+    Future<void> send(String method, [double? progress]) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.backGesture.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall(method, {
+            if (progress != null) ...{
+              'touchOffset': <double>[5, 300],
+              'progress': progress,
+              'swipeEdge': 0,
+            },
+          }),
+        ),
+        (_) {},
+      );
+      await tester.pump();
+    }
+
+    await send('startBackGesture', 0);
+    await send('updateBackGestureProgress', 0.5);
+    await send('commitBackGesture');
     await tester.pumpAndSettle();
   }
 
@@ -229,5 +257,88 @@ void main() {
     await tap(tester, find.text('Retry'));
     expect(find.text('Item of 1'), findsOneWidget);
     expect(find.text('Offline'), findsNothing);
+  });
+
+  testWidgets('the back gesture closes only what is on top', (tester) async {
+    await start(tester, _phone);
+    await tap(tester, find.text('Camping'));
+
+    await tap(tester, find.byTooltip('Edit list'));
+    await swipeBack(tester);
+    expect(find.byType(EditChecklist), findsNothing);
+    expect(find.byType(ChecklistScreen), findsOneWidget);
+
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Rename'));
+    await swipeBack(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(ChecklistScreen), findsOneWidget);
+
+    await swipeBack(tester);
+    expect(find.byType(ChecklistScreen), findsNothing);
+    expect(lists, findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final (name, size) in [('narrow', _phone), ('wide', _desktop)]) {
+    testWidgets('an open menu covers the + button ($name)', (tester) async {
+      await start(tester, size);
+      await tap(tester, find.byTooltip('More').first);
+      expect(button.hitTestable(), findsNothing);
+    });
+  }
+
+  testWidgets('a snack bar shows once, clear of the + button', (tester) async {
+    await start(tester, _desktop);
+    await tap(tester, find.text('Camping'));
+    await tap(tester, find.byTooltip('Uncheck all'));
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(
+      tester.getRect(find.byType(SnackBar)).overlaps(tester.getRect(button)),
+      isFalse,
+    );
+  });
+
+  testWidgets('resizing keeps the open list\'s state', (tester) async {
+    await start(tester, _phone);
+    store.itemsPerList = 40;
+    await tap(tester, find.text('Camping'));
+    await tester.drag(find.text('Item 5 of 1'), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    double offset() => tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(ChecklistScreen),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .pixels;
+    final before = offset();
+    expect(before, greaterThan(0));
+    final state = tester.state(find.byType(ChecklistScreen));
+    for (final size in [_desktop, _phone]) {
+      await resize(tester, size);
+      expect(tester.state(find.byType(ChecklistScreen)), same(state));
+      expect(offset(), before);
+    }
+  });
+
+  testWidgets('no item can be typed before the others load', (tester) async {
+    await start(tester, _phone);
+    await tap(tester, find.text('Camping'));
+    store.failItems = true;
+    await tap(tester, find.byTooltip('Edit list'));
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    store.failItems = false;
+    await tap(tester, find.text('Retry'));
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isTrue);
+  });
+
+  testWidgets('an empty list is ready for typing', (tester) async {
+    await start(tester, _phone);
+    store.itemsPerList = 0;
+    await tap(tester, find.text('Camping'));
+    await tap(tester, find.byTooltip('Edit list'));
+    expect(tester.testTextInput.isVisible, isTrue);
   });
 }

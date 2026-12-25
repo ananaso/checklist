@@ -48,7 +48,7 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
 
   Future<void> _delete() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
-    // Resizing the window meanwhile replaces this widget.
+    // A change from the store may close this screen before the dialog returns.
     final onDeleted = widget.onDeleted;
     final deleted = await deleteChecklistWithConfirmation(
       context,

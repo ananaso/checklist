@@ -39,6 +39,10 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
   /// The open checklist, if any.
   Checklist? _selected;
 
+  /// Keeps the open checklist's state when the layout changes. New for each
+  /// opening, as the one opened before may still be animating out.
+  GlobalKey _openKey = GlobalKey();
+
   /// Whether [_checklists] has held [_selected], so that missing from it means
   /// deleted rather than not fetched yet.
   bool _selectedListed = false;
@@ -94,6 +98,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
 
   void _select(Checklist? checklist) {
     setState(() {
+      if (checklist?.id != _selected?.id) _openKey = GlobalKey();
       _selected = checklist;
       _selectedListed = _checklists?.any((c) => c.id == checklist?.id) ?? false;
     });
@@ -150,6 +155,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
         '${group.title} ($count)',
         style: Theme.of(context).textTheme.titleSmall,
       ),
+      shape: _tileShape,
       trailing: PopupMenuButton<void>(
         tooltip: 'More',
         itemBuilder: (context) => [
@@ -170,6 +176,10 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     );
   }
 
+  /// Beside the open checklist the lists are a navigation drawer, whose rows
+  /// are pills.
+  ShapeBorder? get _tileShape => _wide == true ? const StadiumBorder() : null;
+
   Widget _checklistTile(
     Checklist checklist, {
     bool indented = false,
@@ -177,6 +187,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
   }) {
     return ListTile(
       selected: _wide == true && _selected?.id == checklist.id,
+      shape: _tileShape,
       contentPadding: indented
           ? const EdgeInsetsDirectional.only(start: 32, end: 16)
           : null,
@@ -335,77 +346,76 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     final open = selected == null
         ? null
         : ChecklistScreen(
-            key: ValueKey(selected.id),
+            key: _openKey,
             checklist: selected,
             onDeleted: () => _close(selected.id),
           );
-    // This scaffold is the one that shows snack bars, so they appear once
-    // however many panes there are, and above the button.
-    return Scaffold(
-      body: NavigatorPopHandler<Object?>(
-        onPopWithResult: (_) => _navigator.currentState?.maybePop(),
-        child: Navigator(
-          key: _navigator,
-          // Resizing rearranges what's there; only opening and closing a
-          // checklist is animated.
-          transitionDelegate: layoutChanged
-              ? const _InstantTransitionDelegate()
-              : const DefaultTransitionDelegate<Object?>(),
-          pages: [
+    return NavigatorPopHandler<Object?>(
+      onPopWithResult: (_) => _navigator.currentState?.maybePop(),
+      child: Navigator(
+        key: _navigator,
+        // Resizing rearranges what's there; only opening and closing a
+        // checklist is animated.
+        transitionDelegate: layoutChanged
+            ? const _InstantTransitionDelegate()
+            : const DefaultTransitionDelegate<Object?>(),
+        pages: [
+          MaterialPage(
+            key: const ValueKey('lists'),
+            child: wide ? _twoPanes(context, lists, open) : lists,
+          ),
+          if (!wide && open != null)
             MaterialPage(
-              key: const ValueKey('lists'),
-              child: wide ? _twoPanes(context, lists, open) : lists,
+              key: ValueKey(selected!.id),
+              // Under a dialog or another screen, Android's back gesture must
+              // not reach the checklist.
+              child: PopScope(
+                canPop: ModalRoute.isCurrentOf(context) ?? true,
+                child: open,
+              ),
             ),
-            if (!wide && open != null)
-              MaterialPage(key: ValueKey(selected!.id), child: open),
-          ],
-          // Called for the back button, not for the changes to pages above.
-          onDidRemovePage: (page) {
-            final id = _selected?.id;
-            if (id != null && page.key == ValueKey(id)) _close(id);
-          },
-        ),
+        ],
+        // Called for the back button, not for the changes to pages above.
+        onDidRemovePage: (page) {
+          final id = _selected?.id;
+          if (id != null && page.key == ValueKey(id)) _close(id);
+        },
       ),
-      floatingActionButtonLocation: wide
-          ? FloatingActionButtonLocation.startFloat
-          : FloatingActionButtonLocation.endFloat,
-      floatingActionButton: wide || selected == null
-          ? FloatingActionButton(
-              onPressed: _create,
-              tooltip: 'New checklist',
-              child: const Icon(Icons.add),
-            )
-          : null,
     );
   }
 
   Widget _twoPanes(BuildContext context, Widget lists, Widget? open) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 360,
-          child: MediaQuery.removePadding(
-            context: context,
-            removeRight: true,
-            child: lists,
+    // The Material is what shows behind the divider.
+    return Material(
+      child: Row(
+        children: [
+          SizedBox(
+            width: 360,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeRight: true,
+              // A messenger of its own, which nothing posts to: snack bars
+              // show once, in the other pane, and never over the button.
+              child: ScaffoldMessenger(child: lists),
+            ),
           ),
-        ),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeLeft: true,
-            child:
-                open ??
-                const Scaffold(
-                  body: StatusMessage(
-                    icon: Icons.checklist,
-                    title: 'Select a checklist',
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeLeft: true,
+              child:
+                  open ??
+                  const Scaffold(
+                    body: StatusMessage(
+                      icon: Icons.checklist,
+                      title: 'Select a checklist',
+                    ),
                   ),
-                ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -448,6 +458,12 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
         ],
       ),
       body: _lists(),
+      // In this scaffold, so that menus and their barriers cover it.
+      floatingActionButton: FloatingActionButton(
+        onPressed: _create,
+        tooltip: 'New checklist',
+        child: const Icon(Icons.add),
+      ),
     );
   }
 
@@ -488,10 +504,14 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     return LayoutBuilder(
       builder: (context, constraints) => ListView(
         // Room below, so the button never covers the last row's menu.
-        padding: contentPadding(
-          constraints.maxWidth,
-          EdgeInsets.only(bottom: 88 + MediaQuery.paddingOf(context).bottom),
-        ),
+        padding:
+            contentPadding(
+              constraints.maxWidth,
+              EdgeInsets.only(
+                bottom: 88 + MediaQuery.paddingOf(context).bottom,
+              ),
+            ) +
+            EdgeInsets.symmetric(horizontal: _wide == true ? 12 : 0),
         children: rows,
       ),
     );
