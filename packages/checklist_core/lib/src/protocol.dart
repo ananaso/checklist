@@ -5,9 +5,11 @@
 /// The server runs each call on its [AppDatabase] through [dispatchRpc], so a
 /// client can only do what [ChecklistStore] offers, never run arbitrary SQL.
 ///
-/// After every call that changes data, the server sends `{"type": "changed"}`
-/// over the WebSocket at `<api>/events`, and clients fetch again what they
-/// show.
+/// After every call that changes data, the server sends
+/// `{"type": "changed", "method": ...}` over the WebSocket at `<api>/events`,
+/// and clients fetch again what they show that the method can alter. A call
+/// may carry a `"change"` id, which its notice repeats, so the caller can tell
+/// it apart from others'. Both are optional, so older apps and servers work.
 library;
 
 import 'checklist_store.dart';

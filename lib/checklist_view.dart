@@ -83,6 +83,18 @@ class _ChecklistViewState extends State<ChecklistView> {
     );
   }
 
+  /// The box changes right away; if saving fails, the store puts it back.
+  Future<void> _setChecked(int itemId, bool checked) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _database.setItemChecked(widget.checklistId, itemId, checked);
+    } on RemoteStoreException catch (error) {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text('Not saved. $error')));
+    }
+  }
+
   void _showError(Object error) {
     if (mounted) setState(() => _error = error);
   }
@@ -152,8 +164,7 @@ class _ChecklistViewState extends State<ChecklistView> {
               title: Text(item.title),
               value: checked.contains(item.id),
               controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (value) =>
-                  _database.setItemChecked(widget.checklistId, item.id, value!),
+              onChanged: (value) => _setChecked(item.id, value!),
             );
         }
       },
