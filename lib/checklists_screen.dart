@@ -256,7 +256,6 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     final slow = hasSlowdowns(context);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: const Text('Checklists'),
         actions: [
           PopupMenuButton<void>(

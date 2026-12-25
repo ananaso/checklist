@@ -422,7 +422,6 @@ class _EditChecklistState extends State<EditChecklist> {
       onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
           title: const Text('Edit Checklist'),
           actions: [
             IconButton(

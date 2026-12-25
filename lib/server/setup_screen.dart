@@ -37,10 +37,7 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        title: const Text('Connect to your server'),
-      ),
+      appBar: AppBar(title: const Text('Connect to your server')),
       body: ListView(
         padding: const EdgeInsets.all(32),
         children: [
