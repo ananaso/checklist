@@ -22,6 +22,19 @@ const maxBodyBytes = 20 * 1024 * 1024;
 /// A batch of timings is a few kilobytes.
 const maxPerfBatchBytes = 64 * 1024;
 
+/// A login's result is an authorization code and little else.
+const maxCallbackBytes = 16 * 1024;
+
+/// Where Authelia sends the result of the Android app's login, and the URL
+/// scheme of the app that gets it: its application id.
+const _oauthCallbacks = {
+  'oauth/callback': 'us.adavidson.checklist',
+  'oauth/callback/debug': 'us.adavidson.checklist.debug',
+};
+
+/// The parts of a login's result the app reads.
+const _oauthResult = ['code', 'state', 'iss', 'error', 'error_description'];
+
 class ChecklistServer {
   /// Serves [store]. With [requireUser], every request must carry the
   /// `Remote-User` header the login proxy adds; turn it off only for local
@@ -29,6 +42,9 @@ class ChecklistServer {
   /// directory (the container image serves the web build this way).
   ///
   /// With [perf], keeps the timings apps send to `api/perf`.
+  ///
+  /// `POST /oauth/callback` hands the result of the Android app's login on to
+  /// the app.
   ///
   /// `GET /healthz` answers `ok` without a login once [healthCheck] completes,
   /// or 503 if it throws or takes too long. By default it runs `SELECT 1` when
@@ -81,6 +97,9 @@ class ChecklistServer {
     return (Request request) async {
       final path = request.url.path;
       if (path == 'healthz') return _health(request);
+      if (_oauthCallbacks[path] case final scheme?) {
+        return _oauthCallback(request, scheme);
+      }
       if (const {
         'api/rpc',
         'api/events',
@@ -121,6 +140,52 @@ class ChecklistServer {
       return Response(503, body: 'database unavailable', headers: headers);
     }
     return Response.ok('ok', headers: headers);
+  }
+
+  /// Authelia posts the result of a login (the `form_post` response mode it
+  /// requires for tokens that open a site), and a form can't be posted to an
+  /// app, so this answers with a page that opens the app with the same values.
+  /// It reads and changes nothing, and the code is useless without the secret
+  /// only the app that started the login holds (PKCE).
+  Future<Response> _oauthCallback(Request request, String scheme) async {
+    if (request.method != 'POST') {
+      return _error(405, RpcErrorType.badRequest, 'Use POST');
+    }
+    if (request.mimeType != 'application/x-www-form-urlencoded') {
+      return _error(415, RpcErrorType.badRequest, 'Send a form');
+    }
+    final bytes = await _readBody(request, maxCallbackBytes);
+    if (bytes == null) {
+      return _error(413, RpcErrorType.badRequest, 'Request too large');
+    }
+    final Map<String, String> form;
+    try {
+      form = Uri.splitQueryString(utf8.decode(bytes));
+    } on Object {
+      // Bad UTF-8 or a bad % escape.
+      return _error(400, RpcErrorType.badRequest, 'Not a form');
+    }
+    final url = Uri(
+      scheme: scheme,
+      path: '/oauth',
+      queryParameters: {for (final name in _oauthResult) name: ?form[name]},
+    );
+    final link = const HtmlEscape().convert('$url');
+    // The link is for a browser that won't open an app by itself.
+    return Response.ok(
+      '<!DOCTYPE html>\n'
+      '<meta charset="utf-8">\n'
+      '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+      '<meta http-equiv="refresh" content="0;url=$link">\n'
+      '<title>Checklist</title>\n'
+      '<p><a href="$link">Return to the app</a></p>\n',
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'",
+        'referrer-policy': 'no-referrer',
+      },
+    );
   }
 
   /// Rejects requests that didn't come through the login proxy, or that a

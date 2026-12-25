@@ -335,6 +335,60 @@ void main() {
     expect(await db.watchChecklists().first, isEmpty);
   });
 
+  group('the app\'s login callback', () {
+    Future<http.Response> post(String path, String body) => http.post(
+      api.resolve('../$path'),
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Origin': 'https://auth.example.com',
+      },
+      body: body,
+    );
+
+    test('opens the app with the result of the login', () async {
+      for (final (path, scheme) in [
+        ('oauth/callback', 'us.adavidson.checklist'),
+        ('oauth/callback/debug', 'us.adavidson.checklist.debug'),
+      ]) {
+        final response = await post(
+          path,
+          'code=authelia_ac_1.2&state=abc&extra=dropped',
+        );
+        expect(response.statusCode, 200);
+        expect(response.headers['cache-control'], 'no-store');
+        expect(
+          response.body,
+          contains(
+            'href="$scheme:&#47;oauth?code=authelia_ac_1.2&amp;state=abc"',
+          ),
+        );
+        expect(response.body, isNot(contains('dropped')));
+      }
+    });
+
+    test('keeps what it was sent out of the page\'s markup', () async {
+      final response = await post(
+        'oauth/callback',
+        Uri(
+          queryParameters: {'error_description': '"><script>alert(1)</script>'},
+        ).query,
+      );
+      expect(response.statusCode, 200);
+      expect(response.body, isNot(contains('<script>')));
+    });
+
+    test('refuses anything but a small form', () async {
+      final url = api.resolve('../oauth/callback');
+      expect((await http.get(url)).statusCode, 405);
+      expect((await http.post(url, body: 'code=1')).statusCode, 415);
+      expect((await post('oauth/callback', 'code=%')).statusCode, 400);
+      expect(
+        (await post('oauth/callback', 'code=${'a' * 20000}')).statusCode,
+        413,
+      );
+    });
+  });
+
   test('malformed calls are rejected without touching data', () async {
     Future<http.Response> call(Object body) => http.post(
       api.resolve('rpc'),
