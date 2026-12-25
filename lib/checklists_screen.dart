@@ -4,6 +4,7 @@ import 'package:checklist/app.dart';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist/edit_checklist.dart';
+import 'package:checklist/layout.dart';
 import 'package:checklist/perf/dot.dart';
 import 'package:checklist/perf/perf_screen.dart';
 import 'package:checklist/server/log_out.dart';
@@ -235,6 +236,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               child: const Text('Cancel'),
             ),
             TextButton(
+              style: destructiveStyle(context),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('Replace'),
             ),

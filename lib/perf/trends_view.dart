@@ -76,29 +76,41 @@ class SlowdownCard extends StatelessWidget {
     final title = s.metric.startsWith('frames')
         ? 'Drawing is less smooth'
         : '${metricName(s.metric)} is slower';
+    final colors = theme.colorScheme;
     return Card(
-      color: theme.colorScheme.errorContainer,
+      color: colors.errorContainer,
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: theme.textTheme.titleMedium),
-            Text(
-              '${platformName(s.platform)} (device ${s.device}): '
-              '${metricValue(s.metric, s.baseline)} → '
-              '${metricValue(s.metric, s.current)}',
-            ),
-            Text(_since(s)),
-            if (s.cause case final cause?) Text('Mostly $cause time'),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: onAccept,
-                child: const Text('Got it'),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: colors.onErrorContainer),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: colors.onErrorContainer,
+                ),
               ),
-            ),
-          ],
+              Text(
+                '${platformName(s.platform)} (device ${s.device}): '
+                '${metricValue(s.metric, s.baseline)} → '
+                '${metricValue(s.metric, s.current)}',
+              ),
+              Text(_since(s)),
+              if (s.cause case final cause?) Text('Mostly $cause time'),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.onErrorContainer,
+                  ),
+                  onPressed: onAccept,
+                  child: const Text('Got it'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
