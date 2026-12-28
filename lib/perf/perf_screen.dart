@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:checklist/layout.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -66,49 +67,54 @@ class _PerfScreenState extends State<PerfScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (history != null) ...[
-            for (final slowdown in history.slowdowns)
-              SlowdownCard(
-                slowdown: slowdown,
-                onAccept: () => _accept(history, slowdown.id),
-              ),
-            Text('Trends', style: heading),
-            if (history.error != null)
-              Text('${history.error}')
-            else if (history.trends.isEmpty)
-              const Text('Nothing from the server yet.'),
-            TrendList(trends: history.trends),
-            const Divider(height: 32),
-          ],
-          Text('This session', style: heading),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              FilledButton(onPressed: _copy, child: const Text('Copy')),
-              OutlinedButton(
-                onPressed: () {
-                  perf.reset();
-                  setState(() => _report = _collect());
-                },
-                child: const Text('Reset'),
-              ),
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          padding: contentPadding(
+            constraints.maxWidth,
+            const EdgeInsets.all(16),
+          ),
+          children: [
+            if (history != null) ...[
+              for (final slowdown in history.slowdowns)
+                SlowdownCard(
+                  slowdown: slowdown,
+                  onAccept: () => _accept(history, slowdown.id),
+                ),
+              Text('Trends', style: heading),
+              if (history.error != null)
+                Text('${history.error}')
+              else if (history.trends.isEmpty)
+                const Text('Nothing from the server yet.'),
+              TrendList(trends: history.trends),
+              const Divider(height: 32),
             ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Reset, do the thing that feels slow, then Refresh.',
-            style: TextStyle(fontStyle: FontStyle.italic),
-          ),
-          const SizedBox(height: 16),
-          SelectableText(
-            summarize(_report),
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-          ),
-        ],
+            Text('This session', style: heading),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton(onPressed: _copy, child: const Text('Copy')),
+                OutlinedButton(
+                  onPressed: () {
+                    perf.reset();
+                    setState(() => _report = _collect());
+                  },
+                  child: const Text('Reset'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Reset, do the thing that feels slow, then Refresh.',
+              style: TextStyle(fontStyle: FontStyle.italic),
+            ),
+            const SizedBox(height: 16),
+            SelectableText(
+              summarize(_report),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

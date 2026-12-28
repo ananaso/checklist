@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../layout.dart';
 import 'oauth.dart';
 import 'session.dart';
 
@@ -55,7 +56,6 @@ class _LoginScreenState extends State<LoginScreen> {
       canPop: false,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
           automaticallyImplyLeading: false,
           title: const Text('Log in'),
           actions: [
@@ -65,22 +65,22 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ],
         ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 16,
-              children: [
-                Text('${widget.session.url}', textAlign: TextAlign.center),
-                // Not disabled while busy: closing the tab doesn't always
-                // report back, and tapping again starts over.
-                FilledButton(onPressed: _logIn, child: const Text('Log in')),
-                if (_busy) const CircularProgressIndicator(),
-                if (error != null) Text(error, textAlign: TextAlign.center),
-              ],
-            ),
-          ),
+        body: StatusMessage(
+          icon: Icons.lock_outline,
+          title: 'Log in to your server',
+          detail: '${widget.session.url}',
+          actions: [
+            // Not disabled while busy: closing the tab doesn't always report
+            // back, and tapping again starts over.
+            FilledButton(onPressed: _logIn, child: const Text('Log in')),
+            if (_busy) const CircularProgressIndicator(),
+            if (error != null)
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                textAlign: TextAlign.center,
+              ),
+          ],
         ),
       ),
     );

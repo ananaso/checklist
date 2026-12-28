@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app.dart';
+import '../layout.dart';
 import '../perf/perf.dart';
 import '../perf/uploader.dart';
 import '../server/log_out.dart';
@@ -208,25 +209,18 @@ class _VersionMismatch extends StatelessWidget {
     final appIsOlder =
         serverMajor != null && serverMajor > majorVersion(appVersion)!;
     return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 16,
-            children: [
-              Text(
-                '${appIsOlder ? 'Update this app' : 'The server needs updating'}'
-                '\n\nApp $appVersion, server ${server ?? 'older than 2.0.0'}',
-                textAlign: TextAlign.center,
-              ),
-              FilledButton(onPressed: onRetry, child: const Text('Retry')),
-              TextButton(
-                onPressed: onChangeServer,
-                child: const Text('Change server'),
-              ),
-            ],
-          ),
+      body: SafeArea(
+        child: StatusMessage(
+          icon: Icons.system_update,
+          title: appIsOlder ? 'Update this app' : 'The server needs updating',
+          detail: 'App $appVersion, server ${server ?? 'older than 2.0.0'}',
+          actions: [
+            FilledButton(onPressed: onRetry, child: const Text('Retry')),
+            TextButton(
+              onPressed: onChangeServer,
+              child: const Text('Change server'),
+            ),
+          ],
         ),
       ),
     );

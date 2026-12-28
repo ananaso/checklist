@@ -37,27 +37,38 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        title: const Text('Connect to your server'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(32),
-        children: [
-          TextField(
-            controller: _controller,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            onSubmitted: (_) => _connect(),
-            decoration: InputDecoration(
-              labelText: 'Server address',
-              hintText: 'checklist.example.com',
-              errorText: _error,
+      appBar: AppBar(title: const Text('Connect to your server')),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 16,
+                children: [
+                  const Text('Enter the address of your checklist server.'),
+                  TextField(
+                    controller: _controller,
+                    keyboardType: TextInputType.url,
+                    autocorrect: false,
+                    onSubmitted: (_) => _connect(),
+                    decoration: InputDecoration(
+                      labelText: 'Server address',
+                      hintText: 'checklist.example.com',
+                      errorText: _error,
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: _connect,
+                    child: const Text('Connect'),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-          FilledButton(onPressed: _connect, child: const Text('Connect')),
-        ],
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:checklist/checklists_screen.dart';
+import 'package:checklist/layout.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,18 @@ class NoStretchScrollBehavior extends MaterialScrollBehavior {
     ScrollableDetails details,
   ) => child;
 }
+
+ThemeData _theme(ColorScheme colors) => ThemeData(
+  colorScheme: colors,
+  dialogTheme: const DialogThemeData(
+    constraints: BoxConstraints(minWidth: 280, maxWidth: 560),
+  ),
+  listTileTheme: ListTileThemeData(
+    selectedColor: colors.onSecondaryContainer,
+    selectedTileColor: colors.secondaryContainer,
+  ),
+  snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+);
 
 /// The app's theme and navigator around [home].
 class ChecklistApp extends StatelessWidget {
@@ -41,14 +54,11 @@ class ChecklistApp extends StatelessWidget {
           scaffoldMessengerKey: messengerKey,
           builder: builder,
           scrollBehavior: const NoStretchScrollBehavior(),
-          theme: ThemeData(
-            colorScheme:
-                lightDynamic ??
-                ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+          theme: _theme(
+            lightDynamic ?? ColorScheme.fromSeed(seedColor: Colors.deepPurple),
           ),
-          darkTheme: ThemeData(
-            colorScheme:
-                darkDynamic ??
+          darkTheme: _theme(
+            darkDynamic ??
                 ColorScheme.fromSeed(
                   seedColor: Colors.deepPurple,
                   brightness: Brightness.dark,
@@ -101,33 +111,29 @@ class _RefreshOnResumeState extends State<RefreshOnResume> {
 
 /// Shown in place of data that couldn't be loaded.
 class LoadError extends StatelessWidget {
-  const LoadError({super.key, required this.error});
+  const LoadError({super.key, required this.error, this.onRetry});
 
   final Object error;
 
+  /// What Retry does, if fetching from the server again isn't enough.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 16,
-          children: [
-            Text('$error', textAlign: TextAlign.center),
-            FilledButton(
-              onPressed: () {
-                final store = Provider.of<ChecklistStore>(
-                  context,
-                  listen: false,
-                );
-                if (store is RemoteChecklistStore) store.refresh();
-              },
-              child: const Text('Retry'),
-            ),
-          ],
+    return StatusMessage(
+      icon: Icons.error_outline,
+      title: 'Couldn\'t load',
+      detail: '$error',
+      actions: [
+        FilledButton(
+          onPressed: () {
+            final store = Provider.of<ChecklistStore>(context, listen: false);
+            if (store is RemoteChecklistStore) store.refresh();
+            onRetry?.call();
+          },
+          child: const Text('Retry'),
         ),
-      ),
+      ],
     );
   }
 }

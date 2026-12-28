@@ -1,3 +1,5 @@
+import 'package:checklist/app.dart';
+import 'package:checklist/layout.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -123,9 +125,7 @@ class _InsertGap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(
-      context,
-    ).colorScheme.onSurface.withValues(alpha: 0.3);
+    final colors = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
       label: 'Insert item here',
@@ -136,9 +136,9 @@ class _InsertGap extends StatelessWidget {
           height: 28,
           child: Row(
             children: [
-              Expanded(child: Divider(color: color, height: 1)),
-              Icon(Icons.add, size: 16, color: color),
-              Expanded(child: Divider(color: color, height: 1)),
+              Expanded(child: Divider(color: colors.outlineVariant, height: 1)),
+              Icon(Icons.add, size: 16, color: colors.onSurfaceVariant),
+              Expanded(child: Divider(color: colors.outlineVariant, height: 1)),
             ],
           ),
         ),
@@ -187,7 +187,7 @@ class _InsertFieldState extends State<_InsertField> {
       focusNode: _focusNode,
       autofocus: true,
       onSubmitted: widget.onSubmitted,
-      decoration: const InputDecoration(labelText: 'New Item'),
+      decoration: const InputDecoration(labelText: 'New item'),
     );
   }
 }
@@ -214,6 +214,9 @@ class _EditChecklistState extends State<EditChecklist> {
   /// Save can't overwrite them with an empty list.
   bool _loaded = false;
 
+  /// Why loading them failed, if it did.
+  Object? _error;
+
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
@@ -229,28 +232,47 @@ class _EditChecklistState extends State<EditChecklist> {
   @override
   void initState() {
     super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
-    // Load both together so the screen rebuilds once, not once per query.
-    Future.wait([
-      database.watchChecklistSections(widget.checklistId).first,
-      database.getChecklistItems(widget.checklistId),
-    ]).then((results) {
-      if (!mounted) return;
-      final sections = results[0] as List<ChecklistSection>;
-      final existing = results[1] as List<ChecklistItem>;
-      setState(() {
-        _inheritedFrom = [
-          for (final s in sections)
-            if (s.source.id != widget.checklistId) s.label,
-        ];
-        _items.addAll(
-          existing.map((item) => _DraftItem(item.title, id: item.id)),
-        );
-        _loaded = true;
-      });
-      // A new, empty list almost certainly wants items typed in right away.
-      if (existing.isEmpty) _focusNode.requestFocus();
+    final List<Object> results;
+    try {
+      // Load both together so the screen rebuilds once, not once per query.
+      results = await Future.wait<Object>([
+        database.watchChecklistSections(widget.checklistId).first,
+        database.getChecklistItems(widget.checklistId),
+      ]);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+      return;
+    }
+    if (!mounted) return;
+    final sections = results[0] as List<ChecklistSection>;
+    final existing = results[1] as List<ChecklistItem>;
+    setState(() {
+      _inheritedFrom = [
+        for (final s in sections)
+          if (s.source.id != widget.checklistId) s.label,
+      ];
+      _items.addAll(
+        existing.map((item) => _DraftItem(item.title, id: item.id)),
+      );
+      _loaded = true;
     });
+    // A new, empty list almost certainly wants items typed in right away.
+    // The field takes focus only once it has been built as enabled.
+    if (existing.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    }
+  }
+
+  void _retry() {
+    setState(() => _error = null);
+    _load();
   }
 
   /// Applies [change] to the draft, recording a snapshot first so it can be
@@ -360,6 +382,7 @@ class _EditChecklistState extends State<EditChecklist> {
             child: const Text('Keep editing'),
           ),
           TextButton(
+            style: destructiveStyle(context),
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Discard'),
           ),
@@ -422,8 +445,7 @@ class _EditChecklistState extends State<EditChecklist> {
       onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-          title: const Text('Edit Checklist'),
+          title: const Text('Edit list'),
           actions: [
             IconButton(
               icon: const Icon(Icons.undo),
@@ -441,61 +463,85 @@ class _EditChecklistState extends State<EditChecklist> {
             ),
           ],
         ),
-        body: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            children: [
-              if (_inheritedFrom.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: Text(
-                    'Also includes items from ${_inheritedFrom.join(', ')}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              Expanded(
-                child: ReorderableListView.builder(
-                  scrollController: _scrollController,
-                  buildDefaultDragHandles: false,
-                  itemCount: _items.length,
-                  onReorderItem: _reorder,
-                  // Each row carries the gap before it, so the gaps follow
-                  // their items when reordered.
-                  itemBuilder: (context, index) => Column(
-                    key: _items[index].key,
-                    children: [
-                      _gap(index),
-                      ListTile(
-                        leading: ReorderableDragStartListener(
-                          index: index,
-                          child: const Icon(Icons.drag_handle),
-                        ),
-                        title: _EditableTitle(
-                          title: _items[index].title,
-                          onChanged: (title) => _edit(
-                            () =>
-                                _items[index] = _items[index].withTitle(title),
-                          ),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete),
-                          tooltip: 'Delete',
-                          onPressed: () => _edit(() => _items.removeAt(index)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              TextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                onSubmitted: _addItem,
-                decoration: const InputDecoration(labelText: 'New Item'),
-              ),
-            ],
+        body: SafeArea(
+          top: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) => _body(constraints.maxWidth),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _body(double width) {
+    // List tiles bring their own 16 px; the text around them matches it.
+    final sides = contentPadding(width);
+    final textSides = contentPadding(
+      width,
+      const EdgeInsets.symmetric(horizontal: 16),
+    );
+    return Column(
+      children: [
+        if (_inheritedFrom.isNotEmpty)
+          Padding(
+            padding: textSides + const EdgeInsets.only(top: 16),
+            child: Text(
+              'Also includes items from ${_inheritedFrom.join(', ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        Expanded(child: _draftList(sides)),
+        Padding(
+          padding: textSides + const EdgeInsets.only(bottom: 16),
+          child: TextField(
+            controller: _controller,
+            focusNode: _focusNode,
+            // Items typed before the others arrive would end up above them.
+            enabled: _loaded,
+            onSubmitted: _addItem,
+            decoration: const InputDecoration(labelText: 'New item'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _draftList(EdgeInsets padding) {
+    if (_error case final error?) {
+      return LoadError(error: error, onRetry: _retry);
+    }
+    if (!_loaded && _items.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return ReorderableListView.builder(
+      scrollController: _scrollController,
+      padding: padding + const EdgeInsets.symmetric(vertical: 8),
+      buildDefaultDragHandles: false,
+      itemCount: _items.length,
+      onReorderItem: _reorder,
+      // Each row carries the gap before it, so the gaps follow their items
+      // when reordered.
+      itemBuilder: (context, index) => Column(
+        key: _items[index].key,
+        children: [
+          _gap(index),
+          ListTile(
+            leading: ReorderableDragStartListener(
+              index: index,
+              child: const Icon(Icons.drag_handle),
+            ),
+            title: _EditableTitle(
+              title: _items[index].title,
+              onChanged: (title) =>
+                  _edit(() => _items[index] = _items[index].withTitle(title)),
+            ),
+            trailing: IconButton(
+              icon: const Icon(Icons.delete),
+              tooltip: 'Delete',
+              onPressed: () => _edit(() => _items.removeAt(index)),
+            ),
+          ),
+        ],
       ),
     );
   }
