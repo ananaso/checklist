@@ -61,177 +61,6 @@ the visibility to **Public**, then check that the server can pull it without sig
 sudo podman pull ghcr.io/ananaso/checklist:main
 ```
 
-## Moving the server to the image
-
-Do this once, on a server that runs the old `checklist-server.service` (the Dart SDK, `deploy.sh` and
-`/srv/checklist`). On a new server, follow [Setting up a new server](#setting-up-a-new-server) instead. Authelia
-keeps running as it is: Caddy's `import authelia` snippet from the gateway points at the same `127.0.0.1:9091`.
-Authelia's own move to a container comes after this one works; the gateway README has the steps ("Moving from the
-systemd service").
-
-The old service ran with `DynamicUser=yes`, so its database is in `/var/lib/private/checklist/` (with
-`/var/lib/checklist` a link to it). It is copied, never moved: until [step 9](#9-clean-up), the old setup is
-untouched and [Rolling back](#rolling-back) puts it back.
-
-### 1. A backup, with the old server running
-
-```sh
-systemctl is-active checklist-server   # active
-sudo sqlite3 /var/lib/private/checklist/checklist.sqlite ".backup '/root/checklist-before-container.sqlite'"
-sudo sqlite3 /root/checklist-before-container.sqlite "pragma integrity_check; select count(*) from checklists;"
-```
-
-The last command prints `ok` and the number of checklists. Note the number. Also save a copy of the Caddyfile, for
-rolling back:
-
-```sh
-sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-container
-```
-
-### 2. Stop the old server
-
-The container takes over its port (8090), and the database must not change while it is copied.
-
-```sh
-sudo systemctl disable --now checklist-server-restart.path checklist-server
-sudo ss -ltnp | grep ':8090 ' || echo "port free"
-sudo ls -la /var/lib/private/checklist/
-```
-
-After a clean stop the folder holds only `checklist.sqlite`: the server folds its `-wal` file back in when it
-closes. If a `checklist.sqlite-wal` is still there, the next step copies it too.
-
-### 3. Copy the database into the container's folder
-
-```sh
-sudo install -d -m 700 -o 1910010001 -g 1910010001 /var/lib/checklist-data
-sudo sh -c 'cd /var/lib/private/checklist && for f in checklist.sqlite checklist.sqlite-wal; do
-  if [ -e "$f" ]; then install -m 600 -o 1910010001 -g 1910010001 "$f" /var/lib/checklist-data/; fi; done'
-sudo ls -ln /var/lib/checklist-data/   # owner and group 1910010001
-```
-
-Check the copy as the container's user, so that any file SQLite creates beside it belongs to that user too:
-
-```sh
-sudo setpriv --reuid=1910010001 --regid=1910010001 --clear-groups \
-  sqlite3 /var/lib/checklist-data/checklist.sqlite "pragma integrity_check; select count(*) from checklists;"
-```
-
-It prints `ok` and the same number as step 1. No SELinux step is needed: the unit's `Volume=...:Z` labels the folder
-for the container when it starts.
-
-### 4. Container
-
-```sh
-sudo cp deploy/checklist.container deploy/checklist.network /etc/containers/systemd/
-sudo systemctl daemon-reload
-sudo systemctl start checklist
-sudo podman healthcheck run checklist && echo healthy
-curl -i http://127.0.0.1:8090/healthz                                              # 200 ok
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/                    # 200: the web app
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8090/api/rpc     # 401: no user name
-sudo ls -lZ /var/lib/checklist-data/   # container_file_t
-sudo podman network inspect systemd-checklist --format '{{.Options.isolate}}'       # strict: no other container gets in
-```
-
-`systemctl start` returns once the container is healthy. If it fails, see
-[The container doesn't start](#the-container-doesnt-start-or-is-unhealthy) and, if need be,
-[roll back](#rolling-back).
-
-### 5. Caddy
-
-The checklist block now uses the gateway's `(authelia)` snippet, which lives in its
-[caddy/authelia.caddy](https://github.com/ananaso/home-server-gateway/blob/main/caddy/authelia.caddy) together with
-the `auth.example.com` site. From a checkout of home-server-gateway:
-
-```sh
-sudo install -m 644 caddy/authelia.caddy /etc/caddy/authelia.caddy
-sudoedit /etc/caddy/authelia.caddy   # your domain in place of example.com
-```
-
-Then, in the Caddyfile:
-
-1. **Remove your existing `auth.example.com { ... }` block.** `authelia.caddy` has its own, and two blocks for the
-   same site are an error.
-2. Add `import /etc/caddy/authelia.caddy` after the global options block (if any) and before the sites that use it.
-3. Replace the `checklist.example.com` block with the one in [caddy/checklist.caddy](caddy/checklist.caddy). The
-   `root`, `file_server` and `Cache-Control` lines are gone: the container serves the web app and sets its cache
-   headers.
-
-```sh
-sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-```
-
-`File to import not found: authelia` means the `import /etc/caddy/authelia.caddy` line is missing or comes after the
-checklist block.
-
-### 6. Check it in a browser
-
-Open `https://checklist.example.com` in a private window. You are sent to the login page, then back to the app with
-all your lists. Tick something on one device and see it change on another (the WebSocket). The Home Screen apps on
-the phones keep working as before: same address, same login.
-
-### 7. Backups
-
-```sh
-sudo install -d -m 700 -o 1910010001 -g 1910010001 /var/lib/checklist-backup
-sudo install -m 755 deploy/checklist-backup /usr/local/libexec/checklist-backup
-sudo cp deploy/checklist-backup.service deploy/checklist-backup.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl start checklist-backup && sudo journalctl -u checklist-backup -n 5 --no-pager
-sudo systemctl enable --now checklist-backup.timer
-```
-
-### 8. Automatic updates
-
-```sh
-sudo podman auto-update --dry-run   # lists checklist with the others
-```
-
-### 9. Clean up
-
-Once the app has worked from the container for a week or so, remove the old setup. After this,
-[Rolling back](#rolling-back) is no longer possible; restore from a backup instead.
-
-```sh
-# the old units
-sudo rm /etc/systemd/system/checklist-server.service \
-  /etc/systemd/system/checklist-server-restart.service /etc/systemd/system/checklist-server-restart.path
-sudo systemctl daemon-reload
-# the old database (/var/lib/checklist is a link to it)
-sudo ls -ld /var/lib/checklist   # ... -> private/checklist
-sudo rm /var/lib/checklist && sudo rm -rf /var/lib/private/checklist
-# the old web app, server build and Dart SDK, and their SELinux labels
-sudo rm -rf /srv/checklist /opt/dart-sdk
-sudo semanage fcontext -d '/srv/checklist/web(/.*)?'
-sudo semanage fcontext -d '/srv/checklist/server(/.*)?'
-sudo rm /etc/caddy/Caddyfile.before-container
-```
-
-Keep `/root/checklist-before-container.sqlite` as long as you like; the nightly backups replace it.
-
-If the SSH host `deploy.sh` used (on your own computer) points at an account that existed only to receive the
-rsync and run the build, remove that account's key, or the account itself. `rsync` and `unzip` were installed only
-for the old deploy; remove them if nothing else uses them.
-
-### Rolling back
-
-Any time before step 9. Changes made in the container since step 2 are not in the old database: to keep them, use
-the app's ⋮ → **Export** first, and ⋮ → **Import** (**Replace**) after rolling back.
-
-```sh
-sudo systemctl stop checklist
-sudo rm /etc/containers/systemd/checklist.container /etc/containers/systemd/checklist.network
-sudo systemctl daemon-reload
-sudo cp /etc/caddy/Caddyfile.before-container /etc/caddy/Caddyfile
-sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
-sudo systemctl enable --now checklist-server checklist-server-restart.path
-journalctl -u checklist-server -n 5 --no-pager   # "Checklist server listening..."
-```
-
-If you installed the backup timer, `sudo systemctl disable --now checklist-backup.timer`. `/var/lib/checklist-data`
-can stay for another try; remove it before step 3 of that try.
-
 ## Setting up a new server
 
 ### 1. DNS
@@ -248,6 +77,7 @@ setup", if the server does not run it yet. Its configuration already has the one
 
 ```yaml
     - domain: 'checklist.example.com'
+      subject: ['user:you', 'user:partner']
       policy: 'one_factor'
 ```
 
@@ -259,16 +89,54 @@ database on its first start.
 ```sh
 sudo ss -ltnp | grep ':8090 ' || echo "port free"
 sudo install -d -m 700 -o 1910010001 -g 1910010001 /var/lib/checklist-data
+sudo cp deploy/checklist.container deploy/checklist.network /etc/containers/systemd/
+sudo systemctl daemon-reload
+sudo systemctl start checklist
+sudo podman healthcheck run checklist && echo healthy
+curl -i http://127.0.0.1:8090/healthz                                              # 200 ok
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/                    # 200: the web app
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8090/api/rpc     # 401: no user name
+sudo ls -lZ /var/lib/checklist-data/   # container_file_t
+sudo podman network inspect systemd-checklist --format '{{.Options.isolate}}'       # strict: no other container gets in
 ```
 
-Then [step 4 of the move](#4-container) (the 200, 200, 401 checks), then its [step 5](#5-caddy), of which only the
-checklist block is left to add: the gateway's setup has already installed and imported `authelia.caddy`, with the
-`auth.example.com` site. Then its [step 7](#7-backups) and [step 8](#8-automatic-updates).
+`systemctl start` returns once the container is healthy. If it fails, see
+[The container doesn't start](#the-container-doesnt-start-or-is-unhealthy).
 
-Open `https://checklist.example.com`. You should be sent to the Authelia login page, then back to an empty checklist
-app.
+### 4. Caddy
 
-### 4. On each phone
+The gateway's setup has already installed and imported `authelia.caddy`, with the `auth.example.com` site and the
+`(authelia)` snippet. Add the block in [caddy/checklist.caddy](caddy/checklist.caddy) to the Caddyfile after that
+import, then:
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+```
+
+`File to import not found: authelia` means the `import /etc/caddy/authelia.caddy` line is missing or comes after the
+checklist block.
+
+Open `https://checklist.example.com` in a private window. You should be sent to the Authelia login page, then back to
+an empty checklist app.
+
+### 5. Backups
+
+```sh
+sudo install -d -m 700 -o 1910010001 -g 1910010001 /var/lib/checklist-backup
+sudo install -m 755 deploy/checklist-backup /usr/local/libexec/checklist-backup
+sudo cp deploy/checklist-backup.service deploy/checklist-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start checklist-backup && sudo journalctl -u checklist-backup -n 5 --no-pager
+sudo systemctl enable --now checklist-backup.timer
+```
+
+### 6. Automatic updates
+
+```sh
+sudo podman auto-update --dry-run   # lists checklist with the others
+```
+
+### 7. On each phone
 
 1. Open `https://checklist.example.com` in Safari (or Chrome on Android).
 2. Log in with **Remember me** ticked, which keeps you logged in for 3 months.
@@ -359,11 +227,11 @@ sudo journalctl -u checklist -n 50 --no-pager
 - **"unable to open database file" or "Permission denied":** the data folder or a file in it isn't owned by the
   container's user. `sudo ls -ln /var/lib/checklist-data/` must show 1910010001 for the folder and every file in it;
   fix with `sudo chown -R 1910010001:1910010001 /var/lib/checklist-data`. A `-wal` or `-shm` file owned by root
-  comes from running `sqlite3` on it as root: use the `setpriv` form from step 3 of the move.
+  comes from running `sqlite3` on it as root: run it as that user
+  instead: `sudo setpriv --reuid=1910010001 --regid=1910010001 --clear-groups sqlite3 ...`.
 - **Still refused with the right owner:** SELinux. `sudo ausearch -m avc -ts recent` shows the denial; check that the
   unit's `Volume=` line ends in `:Z`.
-- **"address already in use":** the old server still holds port 8090: `sudo systemctl disable --now
-  checklist-server-restart.path checklist-server`.
+- **"address already in use":** something else holds port 8090: `sudo ss -ltnp | grep ':8090 '`.
 - **Unhealthy after an update:** it was rolled back to the previous image. See [A bad update](#a-bad-update).
 
 ### The backup failed
@@ -379,5 +247,3 @@ the path changed); "Permission denied" means `/var/lib/checklist-backup` isn't o
 ### Locked out, or forgot a password
 
 See the [gateway README, "Users and passwords"](https://github.com/ananaso/home-server-gateway#users-and-passwords).
-The users file is `/etc/authelia-gateway/users.yml` (`/etc/authelia/users.yml` until Authelia has moved to its
-container).

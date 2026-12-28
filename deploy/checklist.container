@@ -15,7 +15,7 @@ Network=checklist.network
 # uses 1900000000; UserNS=auto takes its users from the `containers` range, above both.
 UIDMap=0:1910000000:65536
 GIDMap=0:1910000000:65536
-# the database (README: Moving the server to the image); Z: only this container uses it
+# the database (README: Setting up a new server); Z: only this container uses it
 Volume=/var/lib/checklist-data:/var/lib/checklist:Z
 
 # least privilege: nothing writable but the database and a small /tmp (SQLite's temporary files)
