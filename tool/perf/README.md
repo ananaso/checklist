@@ -4,7 +4,7 @@ The apps time themselves as they're used and send the server a summary, so
 there's nothing to set up or remember. Look in this order:
 
 1. **The dot** on the home screen's ⋮ button: something has got slower.
-2. ⋮ → **Performance…**: what it was, and **Trends** for everything else.
+2. ⋮ → **Performance**: what it was, and **Trends** for everything else.
 3. **This session**, further down the same screen: the details, right now.
 4. **`bench.js`**: did a change make things faster or slower, on one machine?
 

@@ -210,7 +210,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
           ),
           PopupMenuItem(
             onTap: () => _moveToGroup(checklist),
-            child: const Text('Move to group…'),
+            child: const Text('Move to group'),
           ),
           PopupMenuItem(
             onTap: () => _editParents(checklist),
@@ -432,10 +432,10 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
             itemBuilder: (context) => [
               PopupMenuItem(
                 onTap: _createGroup,
-                child: const Text('New group…'),
+                child: const Text('New group'),
               ),
-              PopupMenuItem(onTap: _export, child: const Text('Export…')),
-              PopupMenuItem(onTap: _import, child: const Text('Import…')),
+              PopupMenuItem(onTap: _export, child: const Text('Export')),
+              PopupMenuItem(onTap: _import, child: const Text('Import')),
               if (context.read<LogOut?>() case final logOut?)
                 PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
               PopupMenuItem(
@@ -450,7 +450,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
                   show: slow,
                   child: const Padding(
                     padding: EdgeInsets.only(right: 8),
-                    child: Text('Performance…'),
+                    child: Text('Performance'),
                   ),
                 ),
               ),

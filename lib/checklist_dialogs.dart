@@ -327,7 +327,7 @@ Future<void> moveChecklistToGroup(
               ),
             ListTile(
               leading: const Icon(Icons.add),
-              title: const Text('New group…'),
+              title: const Text('New group'),
               onTap: () =>
                   Navigator.of(context).pop((groupId: null, createNew: true)),
             ),

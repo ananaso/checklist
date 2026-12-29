@@ -231,7 +231,7 @@ void main() {
         tester,
         find.descendant(of: bar, matching: find.byTooltip('More')),
       );
-      await tap(tester, find.text('Performance…'));
+      await tap(tester, find.text('Performance'));
       expect(find.text('This session'), findsOneWidget);
       expect(button, findsNothing);
       expect(lists, findsNothing);
