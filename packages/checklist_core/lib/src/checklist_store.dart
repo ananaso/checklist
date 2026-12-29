@@ -12,8 +12,13 @@ abstract interface class ChecklistStore {
   /// by title (ignoring case), re-emitting on changes.
   Stream<List<Checklist>> watchChecklists();
 
-  /// Creates an empty checklist titled [title].
-  Future<Checklist> createChecklist(String title);
+  /// Creates a checklist titled [title] with no items of its own, filed under
+  /// [groupId] and inheriting from [parentIds] in order.
+  Future<Checklist> createChecklist(
+    String title, {
+    int? groupId,
+    List<int> parentIds = const [],
+  });
 
   Future<void> renameChecklist(int id, String title);
 

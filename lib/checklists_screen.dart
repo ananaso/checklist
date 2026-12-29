@@ -236,15 +236,26 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
   Future<void> _create() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
     final navigator = Navigator.of(context);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => const ChecklistNameDialog(
-        heading: 'New checklist',
-        confirmLabel: 'Create',
-      ),
-    );
-    if (title == null) return;
-    final checklist = await database.createChecklist(title);
+    final ({Checklist checklist, bool inherits})? created;
+    try {
+      created = await createChecklistWithDialog(
+        context,
+        database,
+        canInherit: _checklists?.isNotEmpty == true,
+      );
+    } catch (error) {
+      // A list or group picked in the dialog may since have been deleted.
+      if (mounted) _showMessage('Couldn\'t create the checklist: $error');
+      return;
+    }
+    if (created == null) return;
+    final (:checklist, :inherits) = created;
+    // A list that inherits has items already, so it opens as it is. An empty
+    // one opens for typing them in.
+    if (inherits) {
+      if (mounted) _select(checklist);
+      return;
+    }
     // Beside the lists, the new one is also what's open once it has items.
     if (mounted && _wide == true) _select(checklist);
     navigator.push(

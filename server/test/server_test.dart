@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checklist_core/checklist_core.dart';
+import 'package:checklist_core/protocol.dart';
 import 'package:checklist_server/checklist_server.dart';
 import 'package:drift/native.dart';
 import 'package:http/http.dart' as http;
@@ -162,6 +163,24 @@ void main() {
       ['Cycling', 'Night riding', 'Outdoor cycling'],
     );
     expect(night.title, 'Night riding');
+  });
+
+  test('a checklist is created with its group and parents', () async {
+    final store = connect('you');
+    final base = await store.createChecklist('Base');
+    final group = await store.createGroup('Sport');
+
+    final ride = await store.createChecklist(
+      'Ride',
+      groupId: group.id,
+      parentIds: [base.id],
+    );
+
+    expect(ride.groupId, group.id);
+    expect(await store.getChecklistParentIds(ride.id), [base.id]);
+    // Older apps send only the title.
+    final old = await dispatchRpc(db, 'createChecklist', {'title': 'Old'});
+    expect((old as Map)['title'], 'Old');
   });
 
   test('backups round-trip, and bad files are a FormatException', () async {

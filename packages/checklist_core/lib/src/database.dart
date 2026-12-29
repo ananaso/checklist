@@ -84,12 +84,24 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
     );
   }
 
-  /// Creates an empty checklist titled [title].
+  /// Creates a checklist titled [title] with no items of its own, filed under
+  /// [groupId] and inheriting from [parentIds] in order. Creates nothing if the
+  /// group or a parent no longer exists.
   @override
-  Future<Checklist> createChecklist(String title) {
-    return into(
-      checklists,
-    ).insertReturning(ChecklistsCompanion.insert(title: title));
+  Future<Checklist> createChecklist(
+    String title, {
+    int? groupId,
+    List<int> parentIds = const [],
+  }) {
+    return transaction(() async {
+      final created = await into(checklists).insertReturning(
+        ChecklistsCompanion.insert(title: title, groupId: Value(groupId)),
+      );
+      if (parentIds.isNotEmpty) {
+        await setChecklistParents(created.id, parentIds);
+      }
+      return created;
+    });
   }
 
   @override
