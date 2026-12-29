@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. The WebView's data holds the login cookie, which stays on this phone. -->
+<!-- Android 12 and newer. The login's tokens are in shared preferences, encrypted with a key that stays on this phone. app_webview is
+     the WebView's data, where versions before 2.2 kept a login cookie. -->
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="." />
         <exclude domain="root" path="app_webview" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="sharedpref" path="." />
         <exclude domain="root" path="app_webview" />
     </device-transfer>
 </data-extraction-rules>

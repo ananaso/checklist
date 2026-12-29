@@ -23,8 +23,12 @@ same checklists, live. Neither works offline yet
 ([decision 0002](docs/decisions/0002-android-online-only.md)).
 
 On first start the Android app asks for the server's address (`https` only),
-then shows its login page. Tick **Remember me** to stay logged in. ⋮ → **Log
-out** returns to that page, which also has **Change server**. Build the app locally in debug mode
+then **Log in** opens the server's login page in a browser tab. The app stays
+logged in as long as it is used at least once every 3 months
+([decision 0004](docs/decisions/0004-android-oauth-login.md)). ⋮ → **Log
+out** ends that login; the screen it returns to also has **Change server**. The server needs version 2.2 or later, and
+Authelia set up for the app by
+[home-server-gateway](https://github.com/ananaso/home-server-gateway). Build the app locally in debug mode
 (`flutter run`, `flutter build apk --debug`): a debug build installs alongside
 the release app. Release APKs come from [CI](#android-releases).
 

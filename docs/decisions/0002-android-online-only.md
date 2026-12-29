@@ -1,6 +1,7 @@
 # 0002 Android app: online only, login in a web view
 
-**Status.** Accepted.
+**Status.** Accepted, except the login: [0004](0004-android-oauth-login.md) replaced the web view and session cookie
+with OAuth. The lists are still online only.
 
 **Decision.** The Android app keeps no lists of its own. Like the web app, it reads and changes everything on the
 checklist server, and it needs a connection to do so. The user logs in on Authelia's own page inside the app, and the

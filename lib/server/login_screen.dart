@@ -1,10 +1,10 @@
-import 'package:checklist_core/checklist_core.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
+import '../layout.dart';
+import 'oauth.dart';
 import 'session.dart';
 
-/// The server's login page. Pops once the server lets us in.
+/// Logs in with a browser tab. Pops once that has worked.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -20,49 +20,31 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  late final WebViewController _controller;
-  late final RemoteChecklistStore _probe = widget.session.open();
-  bool _loggedIn = false;
+  /// Counts the taps on "Log in": only the latest one's failure is news.
+  var _attempt = 0;
+  bool _busy = false;
+  bool _done = false;
   String? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageStarted: (_) {
-            if (mounted) setState(() => _error = null);
-          },
-          onPageFinished: (_) => _checkLogin(),
-          onUrlChange: (_) => _checkLogin(),
-          onWebResourceError: (error) {
-            if (error.isForMainFrame == false || !mounted) return;
-            setState(() => _error = error.description);
-          },
-        ),
-      )
-      ..loadRequest(widget.session.url);
-  }
-
-  Future<void> _checkLogin() async {
-    if (_loggedIn || !mounted) return;
+  Future<void> _logIn() async {
+    final attempt = ++_attempt;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await widget.session.load();
-      await _probe.serverVersion();
-    } on RemoteStoreException {
-      return; // Not logged in yet.
+      await widget.session.logIn();
+    } on LoginException catch (e) {
+      if (!mounted || attempt != _attempt) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+      return;
     }
-    if (_loggedIn || !mounted) return;
-    _loggedIn = true;
+    if (!mounted || _done) return;
+    _done = true;
     Navigator.of(context).pop();
-  }
-
-  @override
-  void dispose() {
-    _probe.close();
-    super.dispose();
   }
 
   @override
@@ -77,32 +59,27 @@ class _LoginScreenState extends State<LoginScreen> {
           automaticallyImplyLeading: false,
           title: const Text('Log in'),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Reload',
-              onPressed: () => _controller.loadRequest(widget.session.url),
-            ),
             TextButton(
               onPressed: widget.onChangeServer,
               child: const Text('Change server'),
             ),
           ],
         ),
-        body: Column(
-          children: [
+        body: StatusMessage(
+          icon: Icons.lock_outline,
+          title: 'Log in to your server',
+          detail: '${widget.session.url}',
+          actions: [
+            // Not disabled while busy: closing the tab doesn't always report
+            // back, and tapping again starts over.
+            FilledButton(onPressed: _logIn, child: const Text('Log in')),
+            if (_busy) const CircularProgressIndicator(),
             if (error != null)
-              Container(
-                width: double.infinity,
-                color: Theme.of(context).colorScheme.errorContainer,
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  "Can't load the page: $error",
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onErrorContainer,
-                  ),
-                ),
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                textAlign: TextAlign.center,
               ),
-            Expanded(child: WebViewWidget(controller: _controller)),
           ],
         ),
       ),

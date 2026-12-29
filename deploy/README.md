@@ -20,8 +20,10 @@ Internet ─► Caddy ── forward_auth ──► Authelia (login, 127.0.0.1:9
 - **Authelia** handles logins; Caddy asks it about every request. It is shared with the server's other apps and
   set up from the [home-server-gateway](https://github.com/ananaso/home-server-gateway) repository, along with the
   Caddy snippet (`import authelia`) the checklist site uses.
-- The **Android app** uses the server too, and like the web app keeps no lists of its own. It logs in through the
-  same Authelia page.
+- The **Android app** uses the server too, and like the web app keeps no lists of its own. It logs in on the same
+  Authelia page, then holds a token that Authelia checks in place of the cookie. The gateway's `configuration.yml`
+  names this site for it (`identity_providers`): replace `checklist.example.com` there too. Authelia sends the result
+  of the login to the server's `/oauth/callback`, which hands it to the app.
 
 | File | Goes to |
 | --- | --- |
