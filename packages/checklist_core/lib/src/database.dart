@@ -290,6 +290,18 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
     return [for (final row in rows) row.parentId];
   }
 
+  @override
+  Future<Map<int, List<int>>> getParentLinks() async {
+    final rows = await (select(
+      checklistParents,
+    )..orderBy([(p) => OrderingTerm.asc(p.position)])).get();
+    final links = <int, List<int>>{};
+    for (final row in rows) {
+      (links[row.childId] ??= []).add(row.parentId);
+    }
+    return links;
+  }
+
   /// Makes [childId] inherit from exactly [parentIds], in the given order.
   @override
   Future<void> setChecklistParents(int childId, List<int> parentIds) {
