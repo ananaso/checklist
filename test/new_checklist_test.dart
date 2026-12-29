@@ -12,12 +12,16 @@ Checklist _checklist(int id, String title) => Checklist(
   isFavorite: false,
 );
 
-typedef _Created = ({String title, int? groupId, List<int> parentIds});
+typedef _Created = ({
+  String title,
+  int? groupId,
+  String? newGroupTitle,
+  List<int> parentIds,
+});
 
 /// "Outdoor cycling" inherits from "Base cycling".
 class _Store implements ChecklistStore {
   _Created? created;
-  String? createdGroup;
   var fetches = 0;
 
   @override
@@ -37,23 +41,18 @@ class _Store implements ChecklistStore {
   };
 
   @override
-  Future<ChecklistGroup> createGroup(String title) async {
-    createdGroup = title;
-    return ChecklistGroup(
-      id: 7,
-      createdAt: DateTime(2026),
-      title: title,
-      isCollapsed: false,
-    );
-  }
-
-  @override
   Future<Checklist> createChecklist(
     String title, {
     int? groupId,
+    String? newGroupTitle,
     List<int> parentIds = const [],
   }) async {
-    created = (title: title, groupId: groupId, parentIds: parentIds);
+    created = (
+      title: title,
+      groupId: groupId,
+      newGroupTitle: newGroupTitle,
+      parentIds: parentIds,
+    );
     return _checklist(3, title);
   }
 
@@ -138,11 +137,11 @@ void main() {
     await tester.tap(find.text('Create').last);
     await tester.pumpAndSettle();
     expect(find.text('Sport'), findsOneWidget);
-    expect(store.createdGroup, isNull);
+    expect(store.created, isNull);
 
     await tap(tester, 'Create');
-    expect(store.createdGroup, 'Sport');
-    expect(store.created?.groupId, 7);
+    expect(store.created?.newGroupTitle, 'Sport');
+    expect(store.created?.groupId, isNull);
   });
 
   testWidgets('cancelling creates nothing', (tester) async {

@@ -178,6 +178,9 @@ void main() {
 
     expect(ride.groupId, group.id);
     expect(await store.getChecklistParentIds(ride.id), [base.id]);
+    final first = await store.createChecklist('Run', newGroupTitle: 'Fitness');
+    final groups = await store.watchGroups().first;
+    expect(groups.singleWhere((g) => g.id == first.groupId).title, 'Fitness');
     // Older apps send only the title.
     final old = await dispatchRpc(db, 'createChecklist', {'title': 'Old'});
     expect((old as Map)['title'], 'Old');

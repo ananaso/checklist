@@ -535,7 +535,8 @@ Future<({Checklist checklist, bool inherits})?> createChecklistWithDialog(
       : await _parentsToSave(database, parentChoice);
   final checklist = await database.createChecklist(
     choice.title,
-    groupId: await _groupIdFor(database, choice.group),
+    groupId: choice.group.id,
+    newGroupTitle: choice.group.newTitle,
     parentIds: parents,
   );
   return (checklist: checklist, inherits: parents.isNotEmpty);

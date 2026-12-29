@@ -90,6 +90,7 @@ Future<Json> dispatchRpc(
         a.title('title'),
         // Optional, as older apps send only the title.
         groupId: a.intOrNull('groupId'),
+        newGroupTitle: a.titleOrNull('newGroupTitle'),
         parentIds: a.intListOrEmpty('parentIds'),
       );
       return created.toJson();
@@ -273,6 +274,8 @@ class _Args {
     }
     return value;
   }
+
+  String? titleOrNull(String name) => _args[name] == null ? null : title(name);
 
   List<int> intList(String name) => switch (_args[name]) {
     final List<Object?> v when v.every((e) => e is int) => v.cast<int>(),

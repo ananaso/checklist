@@ -525,11 +525,13 @@ class RemoteChecklistStore implements ChecklistStore {
   Future<Checklist> createChecklist(
     String title, {
     int? groupId,
+    String? newGroupTitle,
     List<int> parentIds = const [],
   }) async => Checklist.fromJson(
     await _call('createChecklist', {
           'title': title,
           'groupId': groupId,
+          'newGroupTitle': newGroupTitle,
           'parentIds': parentIds,
         })
         as Map<String, dynamic>,

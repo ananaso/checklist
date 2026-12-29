@@ -62,6 +62,23 @@ void main() {
     expect(await db.getParentLinks(), isEmpty);
   });
 
+  test('a new group is created along with its first checklist', () async {
+    final ride = await db.createChecklist('Ride', newGroupTitle: 'Sport');
+
+    final group = (await db.watchGroups().first).single;
+    expect(group.title, 'Sport');
+    expect(ride.groupId, group.id);
+  });
+
+  test('a failed create leaves no new group behind', () async {
+    await expectLater(
+      db.createChecklist('Ride', newGroupTitle: 'Sport', parentIds: [99]),
+      throwsA(anything),
+    );
+    expect(await db.watchGroups().first, isEmpty);
+    expect(await db.watchChecklists().first, isEmpty);
+  });
+
   test('changes alter only the queries they say they affect', () async {
     final group = await db.createGroup('Sport');
     final base = await list('Base', ['Bib shorts', 'Bottles']);
@@ -93,6 +110,10 @@ void main() {
 
     final changes = <(String, Future<Object?> Function())>[
       ('createChecklist', () => db.createChecklist('New')),
+      (
+        'createChecklist',
+        () => db.createChecklist('Newer', newGroupTitle: 'Hobbies'),
+      ),
       ('renameChecklist', () => db.renameChecklist(base.id, 'Renamed')),
       ('setChecklistFavorite', () => db.setChecklistFavorite(base.id, true)),
       ('setChecklistGroup', () => db.setChecklistGroup(child.id, group.id)),
