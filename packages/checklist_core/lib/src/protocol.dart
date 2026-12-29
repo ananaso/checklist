@@ -137,6 +137,12 @@ Future<Json> dispatchRpc(
     // Inheritance.
     case 'getChecklistParentIds':
       return await store.getChecklistParentIds(a.int_('id'));
+    case 'getParentLinks':
+      // JSON object keys are strings.
+      return {
+        for (final entry in (await store.getParentLinks()).entries)
+          '${entry.key}': entry.value,
+      };
     case 'setChecklistParents':
       return _done(
         store.setChecklistParents(a.int_('childId'), a.intList('parentIds')),
