@@ -214,7 +214,7 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
           ),
           PopupMenuItem(
             onTap: () => _editParents(checklist),
-            child: const Text('Inherits from…'),
+            child: const Text('Inherits from'),
           ),
           PopupMenuItem(
             onTap: () => _delete(checklist),

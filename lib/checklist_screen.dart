@@ -135,9 +135,9 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
               PopupMenuItem(onTap: _rename, child: const Text('Rename')),
               PopupMenuItem(
                 onTap: _editParents,
-                child: const Text('Inherits from…'),
+                child: const Text('Inherits from'),
               ),
-              PopupMenuItem(onTap: _split, child: const Text('Split…')),
+              PopupMenuItem(onTap: _split, child: const Text('Split')),
               PopupMenuItem(
                 onTap: () => showCheckedItemsDialog(context),
                 child: const Text('Checked items'),

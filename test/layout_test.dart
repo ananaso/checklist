@@ -214,8 +214,8 @@ void main() {
     await tap(tester, find.byTooltip('More'));
     for (final action in [
       'Rename',
-      'Inherits from…',
-      'Split…',
+      'Inherits from',
+      'Split',
       'Checked items',
       'Delete',
     ]) {
@@ -242,7 +242,7 @@ void main() {
     await start(tester, const Size(640, 360));
     await tap(tester, find.text('Camping'));
     await tap(tester, find.byTooltip('More'));
-    await tap(tester, find.text('Split…'));
+    await tap(tester, find.text('Split'));
     tester.view.viewInsets = const FakeViewPadding(bottom: 180);
     await tester.pumpAndSettle();
     final item = find.widgetWithText(CheckboxListTile, 'Item of 1').last;
