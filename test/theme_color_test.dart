@@ -1,10 +1,26 @@
 import 'package:checklist/app.dart';
+import 'package:checklist/checklists_screen.dart';
 import 'package:checklist/theme_color.dart';
+import 'package:checklist_core/checklist_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+/// A store with nothing in it.
+class _Store implements ChecklistStore {
+  @override
+  Stream<List<Checklist>> watchChecklists() => Stream.value([]);
+
+  @override
+  Stream<List<ChecklistGroup>> watchGroups() => Stream.value([]);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// The primary color a theme made from [color] has.
 Color _primary(ThemeColor color) =>
@@ -59,6 +75,37 @@ void main() {
 
     expect(current(tester), _primary(ThemeColor.teal));
   });
+
+  for (final wallpaper in [false, true]) {
+    testWidgets('the menu ${wallpaper ? 'leaves out' : 'offers'} Color '
+        '${wallpaper ? 'with' : 'without'} wallpaper colors', (tester) async {
+      const channel = MethodChannel('io.material.plugins/dynamic_color');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async =>
+            wallpaper && call.method == 'getAccentColor' ? 0xFF112233 : null,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      await tester.pumpWidget(
+        Provider<ChecklistStore>.value(
+          value: _Store(),
+          child: const ChecklistApp(home: ChecklistsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Import'), findsOneWidget);
+      expect(find.text('Color'), wallpaper ? findsNothing : findsOneWidget);
+    });
+  }
 
   test('an unknown saved choice keeps the default', () async {
     await SharedPreferencesAsync().setString('themeColor', 'mauve');

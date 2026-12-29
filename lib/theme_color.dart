@@ -1,5 +1,8 @@
 /// The color the app is themed from where the system provides no wallpaper
 /// colors (the web, and Android before 12): one choice per device.
+///
+/// The web app doesn't follow the system accent color through CSS's
+/// `AccentColor`, as browsers don't reliably give a page the real one.
 library;
 
 import 'package:material_ui/material_ui.dart';
