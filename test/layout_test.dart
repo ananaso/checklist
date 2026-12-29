@@ -216,7 +216,7 @@ void main() {
       'Rename',
       'Inherits from…',
       'Split…',
-      'Checked items…',
+      'Checked items',
       'Delete',
     ]) {
       expect(find.text(action), findsOneWidget);

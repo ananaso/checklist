@@ -140,7 +140,7 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
               PopupMenuItem(onTap: _split, child: const Text('Split…')),
               PopupMenuItem(
                 onTap: () => showCheckedItemsDialog(context),
-                child: const Text('Checked items…'),
+                child: const Text('Checked items'),
               ),
               PopupMenuItem(onTap: _delete, child: const Text('Delete')),
             ],

@@ -212,7 +212,7 @@ class _ChecklistViewState extends State<ChecklistView> {
           actions: [
             TextButton(
               onPressed: () => showCheckedItemsDialog(context),
-              child: const Text('Checked items…'),
+              child: const Text('Checked items'),
             ),
           ],
         );

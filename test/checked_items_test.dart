@@ -175,7 +175,7 @@ void main() {
     expect(find.text('All done'), findsOneWidget);
     expect(find.text('No items yet'), findsNothing);
 
-    await tap(tester, find.text('Checked items…'));
+    await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Leave in place'));
     expect(rows(tester), all);
   });
@@ -215,7 +215,7 @@ void main() {
   testWidgets('the choice is saved and applies to every list', (tester) async {
     await open(tester);
     await tap(tester, find.byTooltip('More'));
-    await tap(tester, find.text('Checked items…'));
+    await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Hide'));
     expect(find.byType(SimpleDialog), findsNothing);
     expect(await SharedPreferencesAsync().getString('checkedItems'), 'hidden');
@@ -226,7 +226,7 @@ void main() {
 
     // Tapping the current choice closes the dialog too.
     await tap(tester, find.byTooltip('More'));
-    await tap(tester, find.text('Checked items…'));
+    await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Hide'));
     expect(find.byType(SimpleDialog), findsNothing);
     expect(checkedItems.value, CheckedItems.hidden);
