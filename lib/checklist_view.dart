@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:checklist/app.dart';
+import 'package:checklist/checked_items.dart';
 import 'package:checklist/layout.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter/foundation.dart';
@@ -64,6 +65,7 @@ class _ChecklistViewState extends State<ChecklistView> {
     _sections = _sectionsCache[id];
     _checked = _checkedCache[id];
     _rows = _buildRows();
+    checkedItems.addListener(_rebuildRows);
     _scrollController = ScrollController(initialScrollOffset: _offsets[id] ?? 0)
       ..addListener(_rememberOffset);
     _subscriptions.add(
@@ -82,21 +84,60 @@ class _ChecklistViewState extends State<ChecklistView> {
       _database.watchCheckedItemIds(id).listen((checked) {
         if (setEquals(checked, _checked)) return;
         _checkedCache[id] = checked;
-        if (mounted) setState(() => _checked = checked);
+        if (!mounted) return;
+        setState(() {
+          _checked = checked;
+          // In place, checks only change the boxes, not the rows.
+          if (checkedItems.value != CheckedItems.inPlace) _rows = _buildRows();
+        });
       }, onError: _showError),
     );
   }
 
+  void _rebuildRows() {
+    setState(() => _rows = _buildRows());
+  }
+
   /// The box changes right away; if saving fails, the store puts it back.
-  Future<void> _setChecked(int itemId, bool checked) async {
+  /// Offers Undo when the tap moves or hides the item.
+  Future<void> _setChecked(ChecklistItem item, bool checked) async {
+    // Undo can be pressed after this list is closed.
+    final database = _database;
+    final checklistId = widget.checklistId;
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      await _database.setItemChecked(widget.checklistId, itemId, checked);
-    } on RemoteStoreException catch (error) {
+    Future<void> save(bool value) async {
+      try {
+        await database.setItemChecked(checklistId, item.id, value);
+      } on RemoteStoreException catch (error) {
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text('Not saved. $error')));
+      }
+    }
+
+    final moves = checkedItems.value != CheckedItems.inPlace;
+    // Before the snack bar, so that a failure's message replaces it.
+    final saved = save(checked);
+    if (moves) {
       messenger
         ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text('Not saved. $error')));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '${checked ? 'Checked' : 'Unchecked'} "${item.title}"',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            // Snackbars with an action otherwise stay until dismissed.
+            persist: false,
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => save(!checked),
+            ),
+          ),
+        );
     }
+    await saved;
   }
 
   void _showError(Object error) {
@@ -111,23 +152,42 @@ class _ChecklistViewState extends State<ChecklistView> {
     final data = _sections;
     if (data == null) return const [];
     final sections = data.where((s) => s.items.isNotEmpty).toList();
-    // Headers only matter once items come from more than this list.
+    // Headers only matter once items come from more than this list. Checked
+    // items count too, so the headers don't come and go while ticking.
     final showHeaders = sections.any((s) => s.source.id != widget.checklistId);
-    return [
-      for (final section in sections) ...[
-        if (showHeaders)
+    final choice = checkedItems.value;
+    final checked = choice == CheckedItems.inPlace
+        ? const <int>{}
+        : _checked ?? const <int>{};
+    final rows = <_Row>[];
+    for (final section in sections) {
+      final items = section.items.where((i) => !checked.contains(i.id));
+      if (items.isEmpty) continue;
+      if (showHeaders) {
+        rows.add(
           _HeaderRow(
             section.source.id == widget.checklistId
                 ? 'This list'
                 : 'From ${section.label}',
           ),
-        for (final item in section.items) _ItemRow(item),
-      ],
-    ];
+        );
+      }
+      rows.addAll(items.map(_ItemRow.new));
+    }
+    if (choice == CheckedItems.atBottom) {
+      final done = [
+        for (final section in sections)
+          for (final item in section.items)
+            if (checked.contains(item.id)) _ItemRow(item),
+      ];
+      if (done.isNotEmpty) rows.addAll([_HeaderRow('Checked'), ...done]);
+    }
+    return rows;
   }
 
   @override
   void dispose() {
+    checkedItems.removeListener(_rebuildRows);
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
@@ -144,6 +204,19 @@ class _ChecklistViewState extends State<ChecklistView> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_rows.isEmpty) {
+      if (_sections!.any((s) => s.items.isNotEmpty)) {
+        return StatusMessage(
+          icon: Icons.task_alt,
+          title: 'All done',
+          detail: 'Checked items are hidden.',
+          actions: [
+            TextButton(
+              onPressed: () => showCheckedItemsDialog(context),
+              child: const Text('Checked items…'),
+            ),
+          ],
+        );
+      }
       return StatusMessage(
         icon: Icons.checklist,
         title: 'No items yet',
@@ -191,7 +264,7 @@ class _ChecklistViewState extends State<ChecklistView> {
               title: Text(item.title),
               value: checked.contains(item.id),
               controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (value) => _setChecked(item.id, value!),
+              onChanged: (value) => _setChecked(item, value!),
             );
         }
       },

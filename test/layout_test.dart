@@ -212,7 +212,13 @@ void main() {
     await start(tester, _phone);
     await tap(tester, find.text('Camping'));
     await tap(tester, find.byTooltip('More'));
-    for (final action in ['Rename', 'Inherits from…', 'Split…', 'Delete']) {
+    for (final action in [
+      'Rename',
+      'Inherits from…',
+      'Split…',
+      'Checked items…',
+      'Delete',
+    ]) {
       expect(find.text(action), findsOneWidget);
     }
   });

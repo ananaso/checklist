@@ -1,3 +1,4 @@
+import 'package:checklist/checked_items.dart';
 import 'package:checklist/checklist_dialogs.dart';
 import 'package:checklist/checklist_view.dart';
 import 'package:checklist/edit_checklist.dart';
@@ -137,6 +138,10 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
                 child: const Text('Inherits from…'),
               ),
               PopupMenuItem(onTap: _split, child: const Text('Split…')),
+              PopupMenuItem(
+                onTap: () => showCheckedItemsDialog(context),
+                child: const Text('Checked items…'),
+              ),
               PopupMenuItem(onTap: _delete, child: const Text('Delete')),
             ],
           ),

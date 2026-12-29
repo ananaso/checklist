@@ -4,6 +4,7 @@ import 'package:checklist_core/checklist_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'checked_items.dart';
 import 'perf/perf.dart';
 import 'root/root.dart';
 
@@ -19,5 +20,7 @@ void main() {
       ..showSnackBar(SnackBar(content: Text(error.message)));
     return true;
   };
+  // Not awaited, to keep startup quick: open lists follow it once it loads.
+  loadCheckedItems();
   runApp(const ChecklistRoot());
 }
