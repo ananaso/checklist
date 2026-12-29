@@ -9,6 +9,7 @@ import 'package:checklist/layout.dart';
 import 'package:checklist/perf/dot.dart';
 import 'package:checklist/perf/perf_screen.dart';
 import 'package:checklist/server/log_out.dart';
+import 'package:checklist/theme_color.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -436,6 +437,11 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               ),
               PopupMenuItem(onTap: _export, child: const Text('Export')),
               PopupMenuItem(onTap: _import, child: const Text('Import')),
+              if (context.read<WallpaperColors?>()?.inUse == false)
+                PopupMenuItem(
+                  onTap: () => showThemeColorDialog(this.context),
+                  child: const Text('Color'),
+                ),
               if (context.read<LogOut?>() case final logOut?)
                 PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
               PopupMenuItem(
