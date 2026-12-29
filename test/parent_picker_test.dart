@@ -25,6 +25,9 @@ class _Store implements ChecklistStore {
   final List<int> parents;
   List<int>? saved;
 
+  /// What "Outdoor cycling" inherits from; another device can change it.
+  var outdoorParents = [2];
+
   @override
   Stream<List<Checklist>> watchChecklists() =>
       Stream.value([for (final id in _titles.keys) _checklist(id)]);
@@ -38,7 +41,7 @@ class _Store implements ChecklistStore {
   @override
   Future<Map<int, List<int>>> getParentLinks() async => {
     1: parents,
-    3: [2],
+    3: outdoorParents,
   };
 
   @override
@@ -147,6 +150,28 @@ void main() {
     );
     await tap(tester, 'Save');
     expect(store.saved, [4, 3]);
+  });
+
+  testWidgets('a link needed again by the time of saving is kept', (
+    tester,
+  ) async {
+    final store = await open(tester, [2, 3]);
+    store.outdoorParents = [];
+    await tap(tester, 'Save');
+    expect(store.saved, [2, 3]);
+  });
+
+  testWidgets('saving drops no link the dialog did not mention', (
+    tester,
+  ) async {
+    final store = await open(tester, [2, 3]);
+    // Another device makes "Outdoor cycling" include "Lights" too, which the
+    // open dialog knows nothing about.
+    store.outdoorParents = [2, 4];
+    await tester.tap(find.widgetWithText(CheckboxListTile, 'Lights'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Save');
+    expect(store.saved, [3, 4]);
   });
 
   testWidgets('a link stays if the list including it is removed', (

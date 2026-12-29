@@ -5,6 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter/foundation.dart';
 
+/// What the parent picker ends with: every chosen parent in order, and the ones
+/// it said saving would drop.
+typedef _ParentChoice = ({List<int> order, Set<int> redundant});
+
 /// How to treat lists that inherit from a list being deleted.
 enum _ChildHandling { unlink, copy }
 
@@ -116,7 +120,7 @@ Future<void> editChecklistParents(
   };
   final groupTitle = groupId == null ? null : groupTitles[groupId];
   if (!context.mounted) return;
-  final chosen = await showDialog<List<int>>(
+  final choice = await showDialog<_ParentChoice>(
     context: context,
     builder: (context) => _ParentPickerDialog(
       candidates: candidates,
@@ -127,16 +131,28 @@ Future<void> editChecklistParents(
       sameGroupCount: sameGroup.length,
     ),
   );
-  if (chosen == null) return;
-  await database.setChecklistParents(checklist.id, chosen);
+  if (choice == null) return;
+  var parents = choice.order;
+  if (choice.redundant.isNotEmpty) {
+    // The links may have changed elsewhere while the dialog was open, and
+    // dropping a link that is now needed would lose items and their checks.
+    final stillIncluded = includedVia(parents, await database.getParentLinks());
+    parents = [
+      for (final id in parents)
+        if (!choice.redundant.contains(id) || !stillIncluded.containsKey(id))
+          id,
+    ];
+  }
+  await database.setChecklistParents(checklist.id, parents);
 }
 
 /// Multi-select of lists to inherit from, with the chosen ones shown first
-/// and draggable into order; pops with the chosen ids in that order, or null
-/// if cancelled. Each list says which others it includes. One that a chosen
-/// list includes can't be picked, and if it is chosen anyway, it is left out of
-/// the result, since it is inherited without a link of its own. The first [sameGroupCount] candidates are in the group titled
-/// [groupTitle]; when the rest are shown too, the two parts get headings.
+/// and draggable into order; pops with a [_ParentChoice], or null if cancelled.
+/// Each list says which others it includes. One that a chosen list includes
+/// can't be picked, and if it is chosen anyway, the dialog says that saving
+/// drops it, since it is inherited without a link of its own. The first
+/// [sameGroupCount] candidates are in the group titled [groupTitle]; when the
+/// rest are shown too, the two parts get headings.
 class _ParentPickerDialog extends StatefulWidget {
   const _ParentPickerDialog({
     required this.candidates,
@@ -324,7 +340,8 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
           child: const Text('Cancel'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(kept),
+          onPressed: () =>
+              Navigator.of(context).pop((order: _order, redundant: redundant)),
           child: const Text('Save'),
         ),
       ],
