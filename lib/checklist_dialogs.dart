@@ -134,8 +134,8 @@ Future<void> editChecklistParents(
 /// Multi-select of lists to inherit from, with the chosen ones shown first
 /// and draggable into order; pops with the chosen ids in that order, or null
 /// if cancelled. Each list says which others it includes. One that a chosen
-/// list includes can't be picked, and if it is chosen anyway, the dialog offers
-/// to remove it. The first [sameGroupCount] candidates are in the group titled
+/// list includes can't be picked, and if it is chosen anyway, it is left out of
+/// the result, since it is inherited without a link of its own. The first [sameGroupCount] candidates are in the group titled
 /// [groupTitle]; when the rest are shown too, the two parts get headings.
 class _ParentPickerDialog extends StatefulWidget {
   const _ParentPickerDialog({
@@ -204,14 +204,10 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
     return lines.isEmpty ? null : Text(lines.join('\n'));
   }
 
-  /// Says which chosen lists are chosen twice over, and offers to drop their
-  /// direct links. Since sections follow the order of the links, this also says
-  /// how dropping them would reorder the sections.
-  Widget _redundantNotice(Set<int> redundant) {
-    final kept = [
-      for (final id in _order)
-        if (!redundant.contains(id)) id,
-    ];
+  /// Says which chosen lists Save will leave out, as another brings them in.
+  /// Since sections follow the order of the links, this also says how that
+  /// reorders the sections.
+  Widget _redundantNotice(Set<int> redundant, List<int> kept) {
     final before = inheritedIds(_order, widget.links);
     final after = inheritedIds(kept, widget.links);
     final single = redundant.length == 1;
@@ -222,18 +218,14 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
         children: [
           Text(
             '${_names(redundant)} ${single ? 'is' : 'are'} already included '
-            'through another list.',
+            'through another list, so saving drops the direct '
+            '${single ? 'link' : 'links'}.',
           ),
           if (!listEquals(before, after))
             Text(
-              'Removing ${single ? 'it' : 'them'} changes the order of '
-              'sections to: ${_names(after.where(_byId.containsKey))}.',
+              'That changes the order of sections to: '
+              '${_names(after.where(_byId.containsKey))}.',
             ),
-          TextButton(
-            onPressed: () =>
-                setState(() => _order.removeWhere(redundant.contains)),
-            child: Text(single ? 'Remove it' : 'Remove them'),
-          ),
         ],
       ),
     );
@@ -255,11 +247,16 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
         .take(widget.sameGroupCount)
         .where((c) => !_order.contains(c.id))
         .length;
-    final via = includedVia(_order, widget.links);
+    // Only lists shown here: one linked while this opened has no name to show.
+    final via = includedVia([for (final c in chosen) c.id], widget.links);
     final redundant = {
       for (final c in chosen)
         if (via.containsKey(c.id)) c.id,
     };
+    final kept = [
+      for (final id in _order)
+        if (!redundant.contains(id)) id,
+    ];
     final split =
         widget.groupTitle != null &&
         unchosenInGroup > 0 &&
@@ -303,7 +300,7 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
                         ),
                       ),
                     ),
-                    if (redundant.isNotEmpty) _redundantNotice(redundant),
+                    if (redundant.isNotEmpty) _redundantNotice(redundant, kept),
                   ],
                   for (final (i, c) in unchosen.indexed) ...[
                     if (split && i == 0) _heading('In ${widget.groupTitle}'),
@@ -327,7 +324,7 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
           child: const Text('Cancel'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(_order),
+          onPressed: () => Navigator.of(context).pop(kept),
           child: const Text('Save'),
         ),
       ],

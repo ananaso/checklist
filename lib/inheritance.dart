@@ -19,13 +19,15 @@ List<int> inheritedIds(Iterable<int> parentIds, Map<int, List<int>> links) {
 }
 
 /// For each list that one of [parentIds] already inherits from, directly or
-/// not, the first of [parentIds] that does.
+/// not, the first of [parentIds] that does. Lists that inherit from each other
+/// don't count, so that a cycle can't make each of them redundant.
 Map<int, int> includedVia(List<int> parentIds, Map<int, List<int>> links) {
   final via = <int, int>{};
   for (final parentId in parentIds) {
     for (final id in inheritedIds(links[parentId] ?? const [], links)) {
-      // Only a cycle would make a list include itself.
-      if (id != parentId) via.putIfAbsent(id, () => parentId);
+      if (!inheritedIds(links[id] ?? const [], links).contains(parentId)) {
+        via.putIfAbsent(id, () => parentId);
+      }
     }
   }
   return via;

@@ -88,13 +88,13 @@ void main() {
     expect(includedVia([3, 2], links), {1: 3, 2: 3});
   });
 
-  test('lists in a cycle are not reported as including themselves', () {
+  test('lists in a cycle do not make each other redundant', () {
     final links = {
       1: [2],
       2: [1],
     };
     expect(inheritedIds([1], links), [2, 1]);
-    expect(includedVia([1], links), {2: 1});
+    expect(includedVia([1, 2], links), isEmpty);
   });
 
   testWidgets('a list brought in by a chosen one cannot be picked', (
@@ -108,12 +108,12 @@ void main() {
 
     expect(find.text('Included via Outdoor cycling'), findsOneWidget);
     expect(box(tester, 'Base cycling').onChanged, isNull);
-    expect(find.text('Remove it'), findsNothing);
+    expect(find.textContaining('saving drops'), findsNothing);
     await tap(tester, 'Save');
     expect(store.saved, [3]);
   });
 
-  testWidgets('picking the including list second offers to drop the first', (
+  testWidgets('saving drops the first pick when the second includes it', (
     tester,
   ) async {
     final store = await open(tester, []);
@@ -121,30 +121,41 @@ void main() {
     await tap(tester, 'Outdoor cycling');
 
     expect(
-      find.text('Base cycling is already included through another list.'),
+      find.text(
+        'Base cycling is already included through another list, so saving '
+        'drops the direct link.',
+      ),
       findsOneWidget,
     );
     // Base cycling comes first either way.
     expect(find.textContaining('changes the order'), findsNothing);
-    await tap(tester, 'Remove it');
     await tap(tester, 'Save');
     expect(store.saved, [3]);
   });
 
-  testWidgets('says how removing a redundant link reorders sections', (
+  testWidgets('says how dropping an existing link reorders sections', (
     tester,
   ) async {
     final store = await open(tester, [2, 4, 3]);
 
     expect(
       find.text(
-        'Removing it changes the order of sections to: '
+        'That changes the order of sections to: '
         'Lights, Base cycling, Outdoor cycling.',
       ),
       findsOneWidget,
     );
-    // Nothing is removed unless asked.
     await tap(tester, 'Save');
-    expect(store.saved, [2, 4, 3]);
+    expect(store.saved, [4, 3]);
+  });
+
+  testWidgets('a link stays if the list including it is removed', (
+    tester,
+  ) async {
+    final store = await open(tester, [2, 3]);
+    await tester.tap(find.byTooltip('Stop inheriting').last);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Save');
+    expect(store.saved, [2]);
   });
 }
