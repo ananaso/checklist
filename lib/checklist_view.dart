@@ -53,6 +53,9 @@ class _ChecklistViewState extends State<ChecklistView> {
   List<ChecklistSection>? _sections;
   Set<int>? _checked;
 
+  /// The "Not saved" message, while it shows.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _failure;
+
   /// Why loading failed, if it did before both had arrived.
   Object? _error;
   List<_Row> _rows = const [];
@@ -109,16 +112,26 @@ class _ChecklistViewState extends State<ChecklistView> {
       try {
         await database.setItemChecked(checklistId, item.id, value);
       } on RemoteStoreException catch (error) {
+        // Removed at once: a message still waiting its turn can be dropped
+        // without ever closing.
         messenger
           ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text('Not saved. $error')));
+          ..removeCurrentSnackBar();
+        final failure = messenger.showSnackBar(
+          SnackBar(content: Text('Not saved: "${item.title}". $error')),
+        );
+        _failure = failure;
+        failure.closed.whenComplete(() {
+          if (_failure == failure) _failure = null;
+        });
       }
     }
 
     final moves = checkedItems.value != CheckedItems.inPlace;
     // Before the snack bar, so that a failure's message replaces it.
     final saved = save(checked);
-    if (moves) {
+    // A failure's message matters more than the chance to undo.
+    if (moves && _failure == null) {
       messenger
         ..clearSnackBars()
         ..showSnackBar(
@@ -132,7 +145,8 @@ class _ChecklistViewState extends State<ChecklistView> {
             persist: false,
             action: SnackBarAction(
               label: 'Undo',
-              onPressed: () => save(!checked),
+              // Sent after the save it undoes, or the two could cross.
+              onPressed: () => saved.then((_) => save(!checked)),
             ),
           ),
         );
@@ -226,12 +240,14 @@ class _ChecklistViewState extends State<ChecklistView> {
         ],
       );
     }
-    // The bottom inset keeps the last item clear of the system navigation bar.
+    // The bottom inset keeps the last item clear of the system navigation bar,
+    // and where ticks show a message, there's room to scroll clear of that too.
+    final message = checkedItems.value == CheckedItems.inPlace ? 0 : 80;
     final padding = EdgeInsets.fromLTRB(
       8,
       8,
       8,
-      8 + MediaQuery.paddingOf(context).bottom,
+      8 + message + MediaQuery.paddingOf(context).bottom,
     );
     return LayoutBuilder(
       builder: (context, constraints) =>
@@ -246,6 +262,13 @@ class _ChecklistViewState extends State<ChecklistView> {
       // to the app bar and the screen's bottom edge.
       padding: padding,
       itemCount: _rows.length,
+      // Lets a row that moves keep its state, keyboard focus included.
+      findChildIndexCallback: (key) {
+        final index = _rows.indexWhere(
+          (row) => row is _ItemRow && ValueKey(row.item.id) == key,
+        );
+        return index < 0 ? null : index;
+      },
       itemBuilder: (context, index) {
         switch (_rows[index]) {
           case _HeaderRow(:final text):

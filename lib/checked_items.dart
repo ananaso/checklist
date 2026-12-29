@@ -33,34 +33,37 @@ Future<void> loadCheckedItems() async {
 
 Future<void> _choose(CheckedItems choice) async {
   checkedItems.value = choice;
-  await SharedPreferencesAsync().setString(_key, choice.name);
+  try {
+    await SharedPreferencesAsync().setString(_key, choice.name);
+  } catch (error) {
+    debugPrint('Could not save the checked items choice: $error');
+  }
 }
 
 /// Asks how to show checked items; a choice applies at once.
+///
+/// Not radio buttons: a radio group picks as the arrow keys move through it,
+/// which would close the dialog before the keyboard reached the other choices.
 Future<void> showCheckedItemsDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (context) => SimpleDialog(
       title: const Text('Checked items'),
       children: [
-        RadioGroup<CheckedItems>(
-          groupValue: checkedItems.value,
-          // Null when the current choice is tapped, which closes too.
-          onChanged: (choice) {
-            Navigator.of(context).pop();
-            if (choice != null) _choose(choice);
-          },
-          child: Column(
-            children: [
-              for (final choice in CheckedItems.values)
-                RadioListTile(
-                  value: choice,
-                  title: Text(choice.label),
-                  toggleable: true,
-                ),
-            ],
+        for (final choice in CheckedItems.values)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            title: Text(choice.label),
+            selected: choice == checkedItems.value,
+            autofocus: choice == checkedItems.value,
+            trailing: choice == checkedItems.value
+                ? const Icon(Icons.check)
+                : null,
+            onTap: () {
+              Navigator.of(context).pop();
+              _choose(choice);
+            },
           ),
-        ),
       ],
     ),
   );

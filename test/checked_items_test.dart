@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checklist/app.dart';
 import 'package:checklist/checked_items.dart';
 import 'package:checklist_core/checklist_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -33,6 +34,15 @@ class _Store implements ChecklistStore {
   final checked = <int>{};
   final _changes = StreamController<Set<int>>.broadcast();
   var failSaves = false;
+
+  /// The ids whose saves fail, when not all of them do.
+  final failing = <int>{};
+
+  /// Holds back the next save's reply, as a slow connection would.
+  Completer<void>? stall;
+
+  /// What was sent, in the order it was sent.
+  final sent = <bool>[];
 
   @override
   Stream<List<Checklist>> watchChecklists() => Stream.value([camping, chores]);
@@ -67,7 +77,15 @@ class _Store implements ChecklistStore {
 
   @override
   Future<void> setItemChecked(int checklistId, int itemId, bool value) async {
-    if (!failSaves) return setChecked(itemId, value);
+    sent.add(value);
+    if (stall case final reply?) {
+      stall = null;
+      setChecked(itemId, value);
+      return reply.future;
+    }
+    if (!failSaves && !failing.contains(itemId)) {
+      return setChecked(itemId, value);
+    }
     // As the remote store does: shown at once, put back when saving fails.
     setChecked(itemId, value);
     await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -77,6 +95,17 @@ class _Store implements ChecklistStore {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+base class _BrokenPreferences extends InMemorySharedPreferencesAsync {
+  _BrokenPreferences() : super.empty();
+
+  @override
+  Future<bool> setString(
+    String key,
+    String value,
+    SharedPreferencesOptions options,
+  ) async => throw Exception('Storage is full');
 }
 
 void main() {
@@ -208,7 +237,7 @@ void main() {
     await tester.tap(find.text('Tent'));
     await tester.pumpAndSettle(const Duration(milliseconds: 20));
     expect(rows(tester), all);
-    expect(find.text('Not saved. Offline'), findsOneWidget);
+    expect(find.text('Not saved: "Tent". Offline'), findsOneWidget);
     expect(find.text('Undo'), findsNothing);
   });
 
@@ -230,6 +259,106 @@ void main() {
     await tap(tester, find.text('Hide'));
     expect(find.byType(SimpleDialog), findsNothing);
     expect(checkedItems.value, CheckedItems.hidden);
+  });
+
+  testWidgets('arrow keys move through the choices without picking one', (
+    tester,
+  ) async {
+    await open(tester);
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Checked items'));
+    for (final key in [
+      LogicalKeyboardKey.tab,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowDown,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(checkedItems.value, CheckedItems.inPlace);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsNothing);
+    expect(checkedItems.value, isNot(CheckedItems.inPlace));
+  });
+
+  testWidgets('a choice that cannot be saved still applies', (tester) async {
+    await open(tester);
+    SharedPreferencesAsyncPlatform.instance = _BrokenPreferences();
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Checked items'));
+    await tap(tester, find.text('Hide'));
+    expect(checkedItems.value, CheckedItems.hidden);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Undo is sent after the save it undoes', (tester) async {
+    await open(tester, CheckedItems.hidden);
+    final reply = store.stall = Completer<void>();
+    await tap(tester, find.text('Tent'));
+    await tap(tester, find.text('Undo'));
+    expect(store.sent, [true]);
+    reply.complete();
+    await tester.pumpAndSettle();
+    expect(store.sent, [true, false]);
+    expect(rows(tester), all);
+  });
+
+  testWidgets('a failure stays on screen through the next tick', (
+    tester,
+  ) async {
+    store.failing.add(10);
+    await open(tester, CheckedItems.hidden);
+    await tester.tap(find.text('Tent'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 20));
+    await tap(tester, find.text('Stove'));
+    expect(find.text('Not saved: "Tent". Offline'), findsOneWidget);
+    expect(find.text('Checked "Stove"'), findsNothing);
+
+    // Once it has gone, ticks offer Undo again.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Keys'));
+    expect(find.text('Checked "Keys"'), findsOneWidget);
+  });
+
+  testWidgets('the last item can be scrolled clear of the message', (
+    tester,
+  ) async {
+    await open(tester, CheckedItems.atBottom);
+    tester.view.physicalSize = const Size(400, 250);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Tent'));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    final last = find.widgetWithText(CheckboxListTile, 'Tent');
+    expect(
+      tester.getBottomLeft(last).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(SnackBar)).dy),
+    );
+  });
+
+  testWidgets('a row that moves keeps the keyboard focus', (tester) async {
+    await open(tester, CheckedItems.atBottom);
+    bool focused(String title) {
+      final context = FocusManager.instance.primaryFocus?.context;
+      return context?.findAncestorWidgetOfExactType<CheckboxListTile>()?.key ==
+          tester.widget(find.widgetWithText(CheckboxListTile, title)).key;
+    }
+
+    for (var i = 0; i < 20 && !focused('Keys'); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    expect(focused('Keys'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(store.checked, {30});
+    expect(focused('Keys'), isTrue);
   });
 
   test('an unknown saved choice is ignored', () async {
