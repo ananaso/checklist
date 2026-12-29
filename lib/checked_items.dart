@@ -40,31 +40,46 @@ Future<void> _choose(CheckedItems choice) async {
   }
 }
 
-/// Asks how to show checked items; a choice applies at once.
+/// Asks how to show checked items; a choice applies when saved.
 ///
-/// Not radio buttons: a radio group picks as the arrow keys move through it,
+/// Not on selection: a radio group picks as the arrow keys move through it,
 /// which would close the dialog before the keyboard reached the other choices.
-Future<void> showCheckedItemsDialog(BuildContext context) {
-  return showDialog<void>(
+Future<void> showCheckedItemsDialog(BuildContext context) async {
+  var selected = checkedItems.value;
+  final choice = await showDialog<CheckedItems>(
     context: context,
-    builder: (context) => SimpleDialog(
-      title: const Text('Checked items'),
-      children: [
-        for (final choice in CheckedItems.values)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-            title: Text(choice.label),
-            selected: choice == checkedItems.value,
-            autofocus: choice == checkedItems.value,
-            trailing: choice == checkedItems.value
-                ? const Icon(Icons.check)
-                : null,
-            onTap: () {
-              Navigator.of(context).pop();
-              _choose(choice);
-            },
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Checked items'),
+        scrollable: true,
+        // The choices' own padding lines them up with the title.
+        contentPadding: const EdgeInsets.only(top: 16),
+        content: RadioGroup<CheckedItems>(
+          groupValue: selected,
+          onChanged: (value) => setState(() => selected = value!),
+          child: Column(
+            children: [
+              for (final choice in CheckedItems.values)
+                RadioListTile(
+                  value: choice,
+                  title: Text(choice.label),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                ),
+            ],
           ),
-      ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(selected),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     ),
   );
+  if (choice != null) await _choose(choice);
 }

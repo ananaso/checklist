@@ -206,6 +206,7 @@ void main() {
 
     await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Leave in place'));
+    await tap(tester, find.text('Save'));
     expect(rows(tester), all);
   });
 
@@ -246,42 +247,41 @@ void main() {
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Hide'));
-    expect(find.byType(SimpleDialog), findsNothing);
+    expect(checkedItems.value, CheckedItems.inPlace);
+    await tap(tester, find.text('Save'));
+    expect(find.byType(AlertDialog), findsNothing);
     expect(await SharedPreferencesAsync().getString('checkedItems'), 'hidden');
 
     checkedItems.value = CheckedItems.inPlace;
     await loadCheckedItems();
     expect(checkedItems.value, CheckedItems.hidden);
 
-    // Tapping the current choice closes the dialog too.
+    // Cancel leaves the choice as it was.
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Checked items'));
-    await tap(tester, find.text('Hide'));
-    expect(find.byType(SimpleDialog), findsNothing);
+    await tap(tester, find.text('Move to the bottom'));
+    await tap(tester, find.text('Cancel'));
+    expect(find.byType(AlertDialog), findsNothing);
     expect(checkedItems.value, CheckedItems.hidden);
   });
 
-  testWidgets('arrow keys move through the choices without picking one', (
-    tester,
-  ) async {
+  testWidgets('arrow keys select without applying', (tester) async {
     await open(tester);
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Checked items'));
-    for (final key in [
-      LogicalKeyboardKey.tab,
-      LogicalKeyboardKey.arrowDown,
-      LogicalKeyboardKey.arrowDown,
-    ]) {
+    for (final key in [LogicalKeyboardKey.tab, LogicalKeyboardKey.arrowDown]) {
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
     }
-    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
     expect(checkedItems.value, CheckedItems.inPlace);
+    final group = tester.widget<RadioGroup<CheckedItems>>(
+      find.byType(RadioGroup<CheckedItems>),
+    );
+    expect(group.groupValue, isNot(CheckedItems.inPlace));
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.byType(SimpleDialog), findsNothing);
-    expect(checkedItems.value, isNot(CheckedItems.inPlace));
+    await tap(tester, find.text('Save'));
+    expect(checkedItems.value, group.groupValue);
   });
 
   testWidgets('a choice that cannot be saved still applies', (tester) async {
@@ -290,6 +290,7 @@ void main() {
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Checked items'));
     await tap(tester, find.text('Hide'));
+    await tap(tester, find.text('Save'));
     expect(checkedItems.value, CheckedItems.hidden);
     expect(tester.takeException(), isNull);
   });
