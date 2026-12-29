@@ -3,7 +3,7 @@
 // throttled "phone-like" network and CPU, and writes the numbers to
 // build/perf/<label>.json so a later run can be compared against them.
 //
-//   flutter build web --release --no-web-resources-cdn
+//   flutter build web --release --wasm --no-web-resources-cdn
 //   node tool/perf/bench.js --label baseline
 //   ... make a change, rebuild ...
 //   node tool/perf/bench.js --label after --compare build/perf/baseline.json

@@ -89,6 +89,7 @@ class ChecklistServer {
         ? null
         : const Pipeline()
               .addMiddleware(_noCache)
+              .addMiddleware(_crossOriginIsolation)
               .addMiddleware(_gzip())
               .addHandler(
                 createStaticHandler(webRoot!, defaultDocument: 'index.html'),
@@ -373,6 +374,18 @@ Handler _noCache(Handler inner) => (request) async {
   if (response.headers.containsKey('cache-control')) return response;
   return response.change(headers: {'cache-control': 'no-cache'});
 };
+
+/// Isolates the web app from other origins, without which browsers don't let
+/// its WebAssembly build draw on a second thread. It may then load only files
+/// from this server (or ones that allow it), so keep fonts and the like here.
+final Middleware _crossOriginIsolation = createMiddleware(
+  responseHandler: (response) => response.change(
+    headers: {
+      'cross-origin-opener-policy': 'same-origin',
+      'cross-origin-embedder-policy': 'require-corp',
+    },
+  ),
+);
 
 /// Compresses the web app's files, as Caddy's `encode` would. Compressed
 /// copies are kept in memory, one per file path (the web build is a fixed
