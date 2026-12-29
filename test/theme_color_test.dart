@@ -24,13 +24,13 @@ class _Store implements ChecklistStore {
 
 /// The primary color a theme made from [color] has.
 Color _primary(ThemeColor color) =>
-    ColorScheme.fromSeed(seedColor: color.seed).primary;
+    ColorScheme.fromSeed(seedColor: color.seed!).primary;
 
 void main() {
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
-    themeColor.value = ThemeColor.teal;
+    themeColor.value = ThemeColor.wallpaper;
   });
 
   Future<void> pump(WidgetTester tester) => tester.pumpWidget(
@@ -76,40 +76,73 @@ void main() {
     expect(current(tester), _primary(ThemeColor.teal));
   });
 
-  for (final wallpaper in [false, true]) {
-    testWidgets('the menu ${wallpaper ? 'leaves out' : 'offers'} Color '
-        '${wallpaper ? 'with' : 'without'} wallpaper colors', (tester) async {
-      const channel = MethodChannel('io.material.plugins/dynamic_color');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (call) async =>
-            wallpaper && call.method == 'getAccentColor' ? 0xFF112233 : null,
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        ),
-      );
-      await tester.pumpWidget(
-        Provider<ChecklistStore>.value(
-          value: _Store(),
-          child: const ChecklistApp(home: ChecklistsScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byTooltip('More'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Import'), findsOneWidget);
-      expect(find.text('Color'), wallpaper ? findsNothing : findsOneWidget);
-    });
+  /// Makes the system report wallpaper colors, or none.
+  void mockWallpaper(WidgetTester tester, {required bool present}) {
+    const channel = MethodChannel('io.material.plugins/dynamic_color');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async =>
+          present && call.method == 'getAccentColor' ? 0xFF112233 : null,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   }
+
+  Future<void> choose(WidgetTester tester, String label) async {
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the wallpaper is followed until another color is chosen', (
+    tester,
+  ) async {
+    mockWallpaper(tester, present: true);
+    await pump(tester);
+    await tester.pumpAndSettle();
+    final wallpaper = current(tester);
+    expect(wallpaper, isNot(_primary(ThemeColor.teal)));
+
+    await choose(tester, 'Green');
+    expect(current(tester), _primary(ThemeColor.green));
+
+    await choose(tester, 'Wallpaper');
+    expect(current(tester), wallpaper);
+    expect(themeColor.value, ThemeColor.wallpaper);
+  });
+
+  testWidgets('without a wallpaper it is not offered, nor replaced by Save', (
+    tester,
+  ) async {
+    mockWallpaper(tester, present: false);
+    await pump(tester);
+    await choose(tester, 'Teal');
+
+    expect(themeColor.value, ThemeColor.wallpaper);
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Wallpaper'), findsNothing);
+  });
+
+  testWidgets('the menu offers Color', (tester) async {
+    await tester.pumpWidget(
+      Provider<ChecklistStore>.value(
+        value: _Store(),
+        child: const ChecklistApp(home: ChecklistsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Color'), findsOneWidget);
+  });
 
   test('an unknown saved choice keeps the default', () async {
     await SharedPreferencesAsync().setString('themeColor', 'mauve');
     await loadThemeColor();
-    expect(themeColor.value, ThemeColor.teal);
+    expect(themeColor.value, ThemeColor.wallpaper);
   });
 }

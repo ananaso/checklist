@@ -1,14 +1,16 @@
-/// The color the app is themed from where the system provides no wallpaper
-/// colors (the web, and Android before 12): one choice per device.
+/// The color the app is themed from: one choice per device. By default that is
+/// the wallpaper's colors (Android 12 and later), and teal where there are none.
 ///
 /// The web app doesn't follow the system accent color through CSS's
 /// `AccentColor`, as browsers don't reliably give a page the real one.
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ThemeColor {
+  wallpaper('Wallpaper', null),
   teal('Teal', Colors.teal),
   blue('Blue', Color(0xFF1565C0)),
   green('Green', Color(0xFF2E7D32)),
@@ -17,18 +19,39 @@ enum ThemeColor {
   const ThemeColor(this.label, this.seed);
 
   final String label;
-  final Color seed;
+
+  /// Null for the wallpaper's colors, which are not made from one seed here.
+  final Color? seed;
 }
 
 /// The current choice, which the app's theme follows.
-final themeColor = ValueNotifier(ThemeColor.teal);
+final themeColor = ValueNotifier(ThemeColor.wallpaper);
 
-/// Whether the theme comes from the wallpaper instead, leaving nothing to
-/// choose.
+/// The wallpaper's color schemes, both null where the system provides none.
 class WallpaperColors {
-  const WallpaperColors(this.inUse);
+  const WallpaperColors(this.light, this.dark);
 
-  final bool inUse;
+  final ColorScheme? light;
+  final ColorScheme? dark;
+}
+
+/// The theme colors for [choice]. Teal stands in for the wallpaper's where
+/// there are none.
+ColorScheme themeColorScheme(
+  ThemeColor choice,
+  WallpaperColors? wallpaper,
+  Brightness brightness,
+) {
+  final fromWallpaper = brightness == Brightness.dark
+      ? wallpaper?.dark
+      : wallpaper?.light;
+  if (choice == ThemeColor.wallpaper && fromWallpaper != null) {
+    return fromWallpaper;
+  }
+  return ColorScheme.fromSeed(
+    seedColor: choice.seed ?? ThemeColor.teal.seed!,
+    brightness: brightness,
+  );
 }
 
 const _key = 'themeColor';
@@ -57,7 +80,15 @@ Future<void> _choose(ThemeColor choice) async {
 /// Asks for the app's color; a choice applies when saved, not on selection, as
 /// in the checked items dialog.
 Future<void> showThemeColorDialog(BuildContext context) async {
-  var selected = themeColor.value;
+  final wallpaper = context.read<WallpaperColors?>();
+  final choices = [
+    for (final choice in ThemeColor.values)
+      if (choice != ThemeColor.wallpaper || wallpaper?.light != null) choice,
+  ];
+  final current = choices.contains(themeColor.value)
+      ? themeColor.value
+      : ThemeColor.teal;
+  var selected = current;
   final brightness = Theme.of(context).brightness;
   final choice = await showDialog<ThemeColor>(
     context: context,
@@ -72,15 +103,16 @@ Future<void> showThemeColorDialog(BuildContext context) async {
           onChanged: (value) => setState(() => selected = value!),
           child: Column(
             children: [
-              for (final choice in ThemeColor.values)
+              for (final choice in choices)
                 RadioListTile(
                   value: choice,
                   title: Text(choice.label),
                   secondary: CircleAvatar(
                     radius: 12,
-                    backgroundColor: ColorScheme.fromSeed(
-                      seedColor: choice.seed,
-                      brightness: brightness,
+                    backgroundColor: themeColorScheme(
+                      choice,
+                      wallpaper,
+                      brightness,
                     ).primary,
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -101,5 +133,7 @@ Future<void> showThemeColorDialog(BuildContext context) async {
       ),
     ),
   );
-  if (choice != null) await _choose(choice);
+  // Saving what was already selected must not turn the default into a choice:
+  // a phone upgraded to Android 12 should then follow its wallpaper.
+  if (choice != null && choice != current) await _choose(choice);
 }

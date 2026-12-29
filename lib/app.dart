@@ -48,30 +48,29 @@ class ChecklistApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DynamicColorBuilder(
-      builder: (lightDynamic, darkDynamic) => Provider.value(
-        value: WallpaperColors(lightDynamic != null),
-        child: ValueListenableBuilder(
-          valueListenable: themeColor,
-          builder: (context, color, _) => MaterialApp(
-            title: 'Checklist',
-            navigatorKey: navigatorKey,
-            scaffoldMessengerKey: messengerKey,
-            builder: builder,
-            scrollBehavior: const NoStretchScrollBehavior(),
-            theme: _theme(
-              lightDynamic ?? ColorScheme.fromSeed(seedColor: color.seed),
+      builder: (lightDynamic, darkDynamic) {
+        final wallpaper = WallpaperColors(lightDynamic, darkDynamic);
+        return Provider.value(
+          value: wallpaper,
+          child: ValueListenableBuilder(
+            valueListenable: themeColor,
+            builder: (context, color, _) => MaterialApp(
+              title: 'Checklist',
+              navigatorKey: navigatorKey,
+              scaffoldMessengerKey: messengerKey,
+              builder: builder,
+              scrollBehavior: const NoStretchScrollBehavior(),
+              theme: _theme(
+                themeColorScheme(color, wallpaper, Brightness.light),
+              ),
+              darkTheme: _theme(
+                themeColorScheme(color, wallpaper, Brightness.dark),
+              ),
+              home: home,
             ),
-            darkTheme: _theme(
-              darkDynamic ??
-                  ColorScheme.fromSeed(
-                    seedColor: color.seed,
-                    brightness: Brightness.dark,
-                  ),
-            ),
-            home: home,
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

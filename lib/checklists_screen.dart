@@ -444,11 +444,10 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
               ),
               PopupMenuItem(onTap: _export, child: const Text('Export')),
               PopupMenuItem(onTap: _import, child: const Text('Import')),
-              if (context.read<WallpaperColors?>()?.inUse == false)
-                PopupMenuItem(
-                  onTap: () => showThemeColorDialog(this.context),
-                  child: const Text('Color'),
-                ),
+              PopupMenuItem(
+                onTap: () => showThemeColorDialog(this.context),
+                child: const Text('Color'),
+              ),
               if (context.read<LogOut?>() case final logOut?)
                 PopupMenuItem(onTap: logOut.call, child: const Text('Log out')),
               PopupMenuItem(
