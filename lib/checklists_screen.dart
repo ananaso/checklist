@@ -176,6 +176,13 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     );
   }
 
+  /// [group]'s header, counting [lists], and unless collapsed, their tiles.
+  List<Widget> _groupRows(ChecklistGroup group, List<Checklist> lists) => [
+    _groupHeader(group, lists.length),
+    if (!group.isCollapsed)
+      for (final c in lists) _checklistTile(c, indented: true),
+  ];
+
   /// Beside the open checklist the lists are a navigation drawer, whose rows
   /// are pills.
   ShapeBorder? get _tileShape => _wide == true ? const StadiumBorder() : null;
@@ -489,16 +496,11 @@ class _ChecklistsScreenState extends State<ChecklistsScreen> {
     final rows = <Widget>[
       for (final c in checklists)
         if (c.isFavorite) _checklistTile(c, groupTitle: groupTitles[c.groupId]),
-      for (final group in groups) ...[
-        _groupHeader(
-          group,
-          checklists.where((c) => c.groupId == group.id).length,
-        ),
-        if (!group.isCollapsed)
+      for (final group in groups)
+        ..._groupRows(group, [
           for (final c in checklists)
-            if (c.groupId == group.id && !c.isFavorite)
-              _checklistTile(c, indented: true),
-      ],
+            if (c.groupId == group.id && !c.isFavorite) c,
+        ]),
       for (final c in checklists)
         if (!c.isFavorite && c.groupId == null) _checklistTile(c),
     ];
