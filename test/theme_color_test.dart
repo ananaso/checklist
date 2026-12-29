@@ -111,6 +111,18 @@ void main() {
     await choose(tester, 'Wallpaper');
     expect(current(tester), wallpaper);
     expect(themeColor.value, ThemeColor.wallpaper);
+
+    themeColor.value = ThemeColor.green;
+    await loadThemeColor();
+    expect(themeColor.value, ThemeColor.wallpaper);
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.text('open'))).colorScheme.brightness,
+      Brightness.dark,
+    );
   });
 
   testWidgets('without a wallpaper it is not offered, nor replaced by Save', (
@@ -127,6 +139,7 @@ void main() {
   });
 
   testWidgets('the menu offers Color', (tester) async {
+    mockWallpaper(tester, present: true);
     await tester.pumpWidget(
       Provider<ChecklistStore>.value(
         value: _Store(),

@@ -1,7 +1,13 @@
+import 'package:checklist/inheritance.dart';
 import 'package:checklist/layout.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:checklist_core/checklist_core.dart';
+import 'package:flutter/foundation.dart';
+
+/// What the parent picker ends with: every chosen parent in order, and the ones
+/// it said saving would drop.
+typedef _ParentChoice = ({List<int> order, Set<int> redundant});
 
 /// How to treat lists that inherit from a list being deleted.
 enum _ChildHandling { unlink, copy }
@@ -80,7 +86,8 @@ Future<bool> deleteChecklistWithConfirmation(
 
 /// Lets the user choose which lists [checklist] inherits from, and saves the
 /// choice. Lists that inherit from [checklist] aren't offered, which keeps
-/// inheritance free of cycles.
+/// inheritance free of cycles, and lists another choice already brings in can't
+/// be added.
 Future<void> editChecklistParents(
   BuildContext context,
   ChecklistStore database,
@@ -88,7 +95,8 @@ Future<void> editChecklistParents(
 ) async {
   final all = await database.watchChecklists().first;
   final descendants = await database.getDescendantIds(checklist.id);
-  final current = await database.getChecklistParentIds(checklist.id);
+  final links = await database.getParentLinks();
+  final current = links[checklist.id] ?? const [];
   if (!context.mounted) return;
 
   final eligible = [
@@ -112,28 +120,44 @@ Future<void> editChecklistParents(
   };
   final groupTitle = groupId == null ? null : groupTitles[groupId];
   if (!context.mounted) return;
-  final chosen = await showDialog<List<int>>(
+  final choice = await showDialog<_ParentChoice>(
     context: context,
     builder: (context) => _ParentPickerDialog(
       candidates: candidates,
       initial: current,
+      links: links,
       groupTitle: groupTitle,
       groupTitles: groupTitles,
       sameGroupCount: sameGroup.length,
     ),
   );
-  if (chosen == null) return;
-  await database.setChecklistParents(checklist.id, chosen);
+  if (choice == null) return;
+  var parents = choice.order;
+  if (choice.redundant.isNotEmpty) {
+    // The links may have changed elsewhere while the dialog was open, and
+    // dropping a link that is now needed would lose items and their checks.
+    final stillIncluded = includedVia(parents, await database.getParentLinks());
+    parents = [
+      for (final id in parents)
+        if (!choice.redundant.contains(id) || !stillIncluded.containsKey(id))
+          id,
+    ];
+  }
+  await database.setChecklistParents(checklist.id, parents);
 }
 
 /// Multi-select of lists to inherit from, with the chosen ones shown first
-/// and draggable into order; pops with the chosen ids in that order, or null
-/// if cancelled. The first [sameGroupCount] candidates are in the group titled
-/// [groupTitle]; when the rest are shown too, the two parts get headings.
+/// and draggable into order; pops with a [_ParentChoice], or null if cancelled.
+/// Each list says which others it includes. One that a chosen list includes
+/// can't be picked, and if it is chosen anyway, the dialog says that saving
+/// drops it, since it is inherited without a link of its own. The first
+/// [sameGroupCount] candidates are in the group titled [groupTitle]; when the
+/// rest are shown too, the two parts get headings.
 class _ParentPickerDialog extends StatefulWidget {
   const _ParentPickerDialog({
     required this.candidates,
     required this.initial,
+    required this.links,
     this.groupTitle,
     this.groupTitles = const {},
     this.sameGroupCount = 0,
@@ -141,6 +165,9 @@ class _ParentPickerDialog extends StatefulWidget {
 
   final List<Checklist> candidates;
   final List<int> initial;
+
+  /// The direct parents of every list that has any.
+  final Map<int, List<int>> links;
   final String? groupTitle;
 
   /// Group titles by group id, shown under each list so same-named lists in
@@ -165,9 +192,59 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
     child: Text(text, style: Theme.of(context).textTheme.labelLarge),
   );
 
-  Widget? _groupLabel(Checklist c) {
-    final title = c.groupId == null ? null : widget.groupTitles[c.groupId];
-    return title == null ? null : Text(title);
+  /// A list's title, with its group if another list has the same title.
+  String _name(int id) {
+    final list = _byId[id]!;
+    final group = widget.groupTitles[list.groupId];
+    final shared = widget.candidates.any(
+      (c) => c.id != id && c.title == list.title,
+    );
+    return shared && group != null ? '${list.title} ($group)' : list.title;
+  }
+
+  String _names(Iterable<int> ids) => ids.map(_name).join(', ');
+
+  /// The group [c] is in, what it includes, and which chosen list [via]
+  /// already brings it in; null if there's nothing to say.
+  Widget? _details(Checklist c, {int? via}) {
+    final group = c.groupId == null ? null : widget.groupTitles[c.groupId];
+    final included = inheritedIds(
+      widget.links[c.id] ?? const [],
+      widget.links,
+    ).where(_byId.containsKey);
+    final lines = [
+      ?group,
+      if (included.isNotEmpty) 'Includes ${_names(included)}',
+      if (via != null) 'Included via ${_name(via)}',
+    ];
+    return lines.isEmpty ? null : Text(lines.join('\n'));
+  }
+
+  /// Says which chosen lists Save will leave out, as another brings them in.
+  /// Since sections follow the order of the links, this also says how that
+  /// reorders the sections.
+  Widget _redundantNotice(Set<int> redundant, List<int> kept) {
+    final before = inheritedIds(_order, widget.links);
+    final after = inheritedIds(kept, widget.links);
+    final single = redundant.length == 1;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${_names(redundant)} ${single ? 'is' : 'are'} already included '
+            'through another list, so saving drops the direct '
+            '${single ? 'link' : 'links'}.',
+          ),
+          if (!listEquals(before, after))
+            Text(
+              'That changes the order of sections to: '
+              '${_names(after.where(_byId.containsKey))}.',
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -186,6 +263,16 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
         .take(widget.sameGroupCount)
         .where((c) => !_order.contains(c.id))
         .length;
+    // Only lists shown here: one linked while this opened has no name to show.
+    final via = includedVia([for (final c in chosen) c.id], widget.links);
+    final redundant = {
+      for (final c in chosen)
+        if (via.containsKey(c.id)) c.id,
+    };
+    final kept = [
+      for (final id in _order)
+        if (!redundant.contains(id)) id,
+    ];
     final split =
         widget.groupTitle != null &&
         unchosenInGroup > 0 &&
@@ -217,7 +304,10 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
                           child: const Icon(Icons.drag_handle),
                         ),
                         title: Text(chosen[index].title),
-                        subtitle: _groupLabel(chosen[index]),
+                        subtitle: _details(
+                          chosen[index],
+                          via: via[chosen[index].id],
+                        ),
                         trailing: IconButton(
                           icon: const Icon(Icons.remove_circle_outline),
                           tooltip: 'Stop inheriting',
@@ -226,16 +316,19 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
                         ),
                       ),
                     ),
+                    if (redundant.isNotEmpty) _redundantNotice(redundant, kept),
                   ],
                   for (final (i, c) in unchosen.indexed) ...[
                     if (split && i == 0) _heading('In ${widget.groupTitle}'),
                     if (split && i == unchosenInGroup) _heading('Other lists'),
                     CheckboxListTile(
                       title: Text(c.title),
-                      subtitle: _groupLabel(c),
+                      subtitle: _details(c, via: via[c.id]),
                       value: false,
                       controlAffinity: ListTileControlAffinity.leading,
-                      onChanged: (_) => setState(() => _order.add(c.id)),
+                      onChanged: via.containsKey(c.id)
+                          ? null
+                          : (_) => setState(() => _order.add(c.id)),
                     ),
                   ],
                 ],
@@ -247,7 +340,8 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
           child: const Text('Cancel'),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(_order),
+          onPressed: () =>
+              Navigator.of(context).pop((order: _order, redundant: redundant)),
           child: const Text('Save'),
         ),
       ],
