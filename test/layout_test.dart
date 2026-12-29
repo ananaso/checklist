@@ -212,7 +212,13 @@ void main() {
     await start(tester, _phone);
     await tap(tester, find.text('Camping'));
     await tap(tester, find.byTooltip('More'));
-    for (final action in ['Rename', 'Inherits from…', 'Split…', 'Delete']) {
+    for (final action in [
+      'Rename',
+      'Inherits from',
+      'Split',
+      'Checked items',
+      'Delete',
+    ]) {
       expect(find.text(action), findsOneWidget);
     }
   });
@@ -225,7 +231,7 @@ void main() {
         tester,
         find.descendant(of: bar, matching: find.byTooltip('More')),
       );
-      await tap(tester, find.text('Performance…'));
+      await tap(tester, find.text('Performance'));
       expect(find.text('This session'), findsOneWidget);
       expect(button, findsNothing);
       expect(lists, findsNothing);
@@ -236,7 +242,7 @@ void main() {
     await start(tester, const Size(640, 360));
     await tap(tester, find.text('Camping'));
     await tap(tester, find.byTooltip('More'));
-    await tap(tester, find.text('Split…'));
+    await tap(tester, find.text('Split'));
     tester.view.viewInsets = const FakeViewPadding(bottom: 180);
     await tester.pumpAndSettle();
     final item = find.widgetWithText(CheckboxListTile, 'Item of 1').last;
