@@ -54,6 +54,10 @@ abstract interface class ChecklistStore {
   /// The ids of the lists [id] inherits from directly, in order.
   Future<List<int>> getChecklistParentIds(int id);
 
+  /// Every inheritance link: each list that inherits, with the ids it inherits
+  /// from directly, in order.
+  Future<Map<int, List<int>>> getParentLinks();
+
   /// Makes [childId] inherit from exactly [parentIds], in the given order.
   Future<void> setChecklistParents(int childId, List<int> parentIds);
 

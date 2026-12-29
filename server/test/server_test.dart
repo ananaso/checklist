@@ -144,6 +144,9 @@ void main() {
     expect(sections.last.items.map((i) => i.title), ['Helmet', 'Lights']);
     expect(await store.getChecklistParentIds(outdoor.id), [cycling.id]);
     expect(await store.getDescendantIds(cycling.id), {outdoor.id});
+    expect(await store.getParentLinks(), {
+      outdoor.id: [cycling.id],
+    });
     expect((await store.getChildren(cycling.id)).single.id, outdoor.id);
 
     final lights = sections.last.items.last;
