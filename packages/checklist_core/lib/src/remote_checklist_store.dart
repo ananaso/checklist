@@ -590,6 +590,13 @@ class RemoteChecklistStore implements ChecklistStore {
       (await _call('getChecklistParentIds', {'id': id}) as List).cast<int>();
 
   @override
+  Future<Map<int, List<int>>> getParentLinks() async => {
+    for (final entry
+        in (await _call('getParentLinks') as Map<String, dynamic>).entries)
+      int.parse(entry.key): (entry.value as List).cast<int>(),
+  };
+
+  @override
   Future<void> setChecklistParents(int childId, List<int> parentIds) => _call(
     'setChecklistParents',
     {'childId': childId, 'parentIds': parentIds},

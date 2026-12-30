@@ -162,6 +162,19 @@ void main() {
     expect(await view(child), ['Base: x', 'Left: l', 'Right: r', 'Child: c']);
   });
 
+  test('getParentLinks lists each list\'s direct parents in order', () async {
+    final a = await list('A');
+    final b = await list('B');
+    final c = await list('C');
+    await db.setChecklistParents(c.id, [b.id, a.id]);
+    await db.setChecklistParents(b.id, [a.id]);
+
+    expect(await db.getParentLinks(), {
+      c.id: [b.id, a.id],
+      b.id: [a.id],
+    });
+  });
+
   test('getDescendantIds finds children at every depth', () async {
     final a = await list('A');
     final b = await list('B');
