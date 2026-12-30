@@ -1,5 +1,6 @@
 import 'package:checklist/checklists_screen.dart';
 import 'package:checklist/layout.dart';
+import 'package:checklist/theme_color.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,23 +49,26 @@ class ChecklistApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return DynamicColorBuilder(
       builder: (lightDynamic, darkDynamic) {
-        return MaterialApp(
-          title: 'Checklist',
-          navigatorKey: navigatorKey,
-          scaffoldMessengerKey: messengerKey,
-          builder: builder,
-          scrollBehavior: const NoStretchScrollBehavior(),
-          theme: _theme(
-            lightDynamic ?? ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        final wallpaper = WallpaperColors(lightDynamic, darkDynamic);
+        return Provider.value(
+          value: wallpaper,
+          child: ValueListenableBuilder(
+            valueListenable: themeColor,
+            builder: (context, color, _) => MaterialApp(
+              title: 'Checklist',
+              navigatorKey: navigatorKey,
+              scaffoldMessengerKey: messengerKey,
+              builder: builder,
+              scrollBehavior: const NoStretchScrollBehavior(),
+              theme: _theme(
+                themeColorScheme(color, wallpaper, Brightness.light),
+              ),
+              darkTheme: _theme(
+                themeColorScheme(color, wallpaper, Brightness.dark),
+              ),
+              home: home,
+            ),
           ),
-          darkTheme: _theme(
-            darkDynamic ??
-                ColorScheme.fromSeed(
-                  seedColor: Colors.deepPurple,
-                  brightness: Brightness.dark,
-                ),
-          ),
-          home: home,
         );
       },
     );

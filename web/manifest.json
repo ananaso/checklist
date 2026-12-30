@@ -3,8 +3,8 @@
     "short_name": "Checklist",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
+    "background_color": "#F4FBF8",
+    "theme_color": "#006A60",
     "description": "Create checklists to help you remember things you need to do, repeatedly",
     "prefer_related_applications": false,
     "icons": [
