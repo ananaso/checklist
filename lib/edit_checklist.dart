@@ -116,36 +116,8 @@ class _EditableTitleState extends State<_EditableTitle> {
 
 const _titleDecoration = InputDecoration(border: InputBorder.none);
 
-/// The space between two items. Faint at rest, with a touch target taller than
-/// what's drawn; tapping it asks to insert an item here.
-class _InsertGap extends StatelessWidget {
-  const _InsertGap({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: 'Insert item here',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(
-          height: 28,
-          child: Row(
-            children: [
-              Expanded(child: Divider(color: colors.outlineVariant, height: 1)),
-              Icon(Icons.add, size: 16, color: colors.onSurfaceVariant),
-              Expanded(child: Divider(color: colors.outlineVariant, height: 1)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// What a row's menu can do.
+enum _RowAction { insertAbove, insertBelow, delete }
 
 /// A text field for typing a new item into the middle of the list. Submitting
 /// reports the text; losing focus while empty reports a cancel.
@@ -174,6 +146,16 @@ class _InsertFieldState extends State<_InsertField> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // autofocus is ignored while something else (the New Item field, another
+    // row) holds focus, so ask for it once the field exists.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
   void dispose() {
     _focusNode.dispose();
     _controller.dispose();
@@ -185,7 +167,6 @@ class _InsertFieldState extends State<_InsertField> {
     return TextField(
       controller: _controller,
       focusNode: _focusNode,
-      autofocus: true,
       onSubmitted: widget.onSubmitted,
       decoration: const InputDecoration(labelText: 'New item'),
     );
@@ -221,8 +202,8 @@ class _EditChecklistState extends State<EditChecklist> {
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
-  /// The gap an item is being typed into, where [i] means just before item [i],
-  /// or null when none is open.
+  /// Where an item is being typed into the list, where [i] means just before
+  /// item [i], or null when nowhere.
   int? _insertAt;
 
   /// Names of the lists this one inherits items from. Their items aren't
@@ -287,7 +268,7 @@ class _EditChecklistState extends State<EditChecklist> {
 
   void _undo() {
     setState(() {
-      // The open insert point is an index, which no longer means the same gap.
+      // The open insert point is an index, which no longer means the same place.
       _insertAt = null;
       _redoStack.add(List.of(_items));
       _items
@@ -329,8 +310,19 @@ class _EditChecklistState extends State<EditChecklist> {
     });
   }
 
-  /// Inserts the text typed at gap [index], then moves the insert field to the
-  /// gap after the new item so a run of items can be typed in place.
+  /// Opens a field for typing an item before item [index]. After the last item
+  /// that's what the New Item field does, so use that.
+  void _startInsert(int index) {
+    final atEnd = index >= _items.length;
+    setState(() => _insertAt = atEnd ? null : index);
+    if (atEnd) {
+      _focusNode.requestFocus();
+      _scrollToEnd();
+    }
+  }
+
+  /// Inserts the text typed before item [index], then moves the insert field to
+  /// just after the new item so a run of items can be typed in place.
   void _insertItem(int index, String text) {
     final title = text.trim();
     if (title.isEmpty) {
@@ -338,14 +330,7 @@ class _EditChecklistState extends State<EditChecklist> {
       return;
     }
     _edit(() => _items.insert(index, _DraftItem(title)));
-    if (index + 1 >= _items.length) {
-      // That was the end of the list, which the New Item field already covers.
-      setState(() => _insertAt = null);
-      _focusNode.requestFocus();
-      _scrollToEnd();
-    } else {
-      setState(() => _insertAt = index + 1);
-    }
+    _startInsert(index + 1);
   }
 
   void _cancelInsert(int index) {
@@ -424,17 +409,40 @@ class _EditChecklistState extends State<EditChecklist> {
     super.dispose();
   }
 
-  /// The gap before item [index]: a faint tap target, or the field for typing
-  /// into it. There's none after the last item; the New Item field covers that.
-  Widget _gap(int index) {
-    if (_insertAt == index) {
-      return _InsertField(
+  /// The field for typing a new item before item [index], while it's open.
+  Widget _insertField(int index) {
+    if (_insertAt != index) return const SizedBox.shrink();
+    // Lined up with the rows' 16 px.
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: _InsertField(
         key: ValueKey('insert-$index'),
         onSubmitted: (text) => _insertItem(index, text),
         onCancel: () => _cancelInsert(index),
-      );
-    }
-    return _InsertGap(onTap: () => setState(() => _insertAt = index));
+      ),
+    );
+  }
+
+  Widget _rowMenu(int index) {
+    return PopupMenuButton<_RowAction>(
+      tooltip: 'Item options',
+      onSelected: (action) => switch (action) {
+        _RowAction.insertAbove => _startInsert(index),
+        _RowAction.insertBelow => _startInsert(index + 1),
+        _RowAction.delete => _edit(() => _items.removeAt(index)),
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: _RowAction.insertAbove,
+          child: Text('Insert above'),
+        ),
+        PopupMenuItem(
+          value: _RowAction.insertBelow,
+          child: Text('Insert below'),
+        ),
+        PopupMenuItem(value: _RowAction.delete, child: Text('Delete')),
+      ],
+    );
   }
 
   @override
@@ -519,12 +527,11 @@ class _EditChecklistState extends State<EditChecklist> {
       buildDefaultDragHandles: false,
       itemCount: _items.length,
       onReorderItem: _reorder,
-      // Each row carries the gap before it, so the gaps follow their items
-      // when reordered.
+      // Each row carries the field for inserting before it.
       itemBuilder: (context, index) => Column(
         key: _items[index].key,
         children: [
-          _gap(index),
+          _insertField(index),
           ListTile(
             leading: ReorderableDragStartListener(
               index: index,
@@ -535,11 +542,7 @@ class _EditChecklistState extends State<EditChecklist> {
               onChanged: (title) =>
                   _edit(() => _items[index] = _items[index].withTitle(title)),
             ),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete),
-              tooltip: 'Delete',
-              onPressed: () => _edit(() => _items.removeAt(index)),
-            ),
+            trailing: _rowMenu(index),
           ),
         ],
       ),
