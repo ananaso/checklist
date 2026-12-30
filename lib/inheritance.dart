@@ -58,9 +58,10 @@ List<int> mergeParents(
           !before.contains(id) && !inheritedIds([id], links).contains(childId))
         id,
   ];
+  // Moving a link that was removed elsewhere leaves no reordering to apply.
   final reordered = !listEquals(
-    before.where(after.contains).toList(),
-    after.where(before.contains).toList(),
+    before.where(ours.contains).toList(),
+    ours.where(before.contains).toList(),
   );
   return reordered ? _withMissing(ours, theirs) : _withMissing(theirs, ours);
 }

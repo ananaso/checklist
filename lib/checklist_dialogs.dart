@@ -114,10 +114,14 @@ Future<void> editChecklistParents(
   );
   if (choice == null) return;
   final latest = await database.getParentLinks();
+  final existing = {
+    for (final c in await database.watchChecklists().first) c.id,
+  };
   final merged = mergeParents(
     checklist.id,
     before: initial,
-    after: choice.order,
+    // A list deleted since the dialog opened can't be linked.
+    after: choice.order.where(existing.contains).toList(),
     links: latest,
   );
   final parents = _withoutRedundant(merged, choice.redundant, latest);

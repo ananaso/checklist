@@ -29,9 +29,12 @@ class _Store implements ChecklistStore {
   /// What "Outdoor cycling" inherits from; another device can change it.
   var outdoorParents = [2];
 
+  /// The lists that exist; another device can delete some.
+  Iterable<int> ids = _titles.keys;
+
   @override
   Stream<List<Checklist>> watchChecklists() =>
-      Stream.value([for (final id in _titles.keys) _checklist(id)]);
+      Stream.value([for (final id in ids) _checklist(id)]);
 
   @override
   Stream<List<ChecklistGroup>> watchGroups() => Stream.value([]);
@@ -179,6 +182,15 @@ void main() {
     expect(store.saved, unorderedEquals([2, 4, 5]));
   });
 
+  testWidgets('an added list deleted elsewhere is left out', (tester) async {
+    final store = await open(tester, []);
+    await tap(tester, 'Base cycling');
+    await tap(tester, 'Lights');
+    store.ids = [1, 2, 3];
+    await tap(tester, 'Save');
+    expect(store.saved, [2]);
+  });
+
   group('mergeParents', () {
     List<int> merge(
       List<int> before,
@@ -213,6 +225,8 @@ void main() {
       expect(merge([2, 3], [3, 2], [2, 5, 3]), [3, 2, 5]);
       // Added here, reordered there.
       expect(merge([2, 3], [2, 3, 4], [3, 2]), [3, 4, 2]);
+      // Moved here, but removed there, where the others were reordered.
+      expect(merge([2, 3, 4], [4, 2, 3], [3, 2]), [3, 2]);
       // Added in both.
       expect(merge([2], [2, 4], [4, 2]), [4, 2]);
     });
