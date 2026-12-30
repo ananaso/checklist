@@ -66,7 +66,7 @@ which turns grey (neutral, blocking nothing) if a count of calls or a download
 size is over 5% worse, or the benchmark didn't run. Times don't affect it.
 
 ```sh
-flutter build web --release --no-web-resources-cdn
+flutter build web --release --wasm --no-web-resources-cdn
 (cd tool/perf && npm ci && npx playwright install chromium)
 node tool/perf/bench.js --label baseline
 # change something, rebuild

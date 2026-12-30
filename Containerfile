@@ -27,7 +27,9 @@ COPY analysis_options.yaml ./
 COPY lib/ lib/
 COPY web/ web/
 COPY packages/ packages/
-RUN flutter build web --release --no-web-resources-cdn && cp -r /fonts build/web/fonts
+# --wasm also builds the JavaScript version, which browsers without WebAssembly support get, and so does Safari (see
+# docs/decisions/0005-web-wasm.md)
+RUN flutter build web --release --wasm --no-web-resources-cdn && cp -r /fonts build/web/fonts
 
 # The server, compiled ahead of time. The bundle holds bin/server and lib/ with the SQLite library that the
 # sqlite3 package's build hook downloads (and checks against a SHA-256 that the locked package version carries).

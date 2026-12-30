@@ -131,6 +131,22 @@ void main() {
       });
     }
 
+    test('are isolated from other origins', () async {
+      for (final path in ['', 'main.dart.js']) {
+        final response = await http.get(base.resolve(path));
+        expect(
+          response.headers['cross-origin-opener-policy'],
+          'same-origin',
+          reason: path,
+        );
+        expect(
+          response.headers['cross-origin-embedder-policy'],
+          'require-corp',
+          reason: path,
+        );
+      }
+    });
+
     test('a HEAD request does not empty the compressed copy', () async {
       final client = HttpClient()..autoUncompress = false;
       addTearDown(client.close);

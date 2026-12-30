@@ -51,7 +51,7 @@ install the new release on the phone.
 Run the server with the web build and no login, on your own machine:
 
 ```sh
-flutter build web --no-web-resources-cdn && tool/fetch_fallback_fonts.sh build/web/fonts
+flutter build web --wasm --no-web-resources-cdn && tool/fetch_fallback_fonts.sh build/web/fonts
 cd server && dart run bin/server.dart --database /tmp/checklist.sqlite \
   --web-root ../build/web --no-auth --perf-database /tmp/perf.sqlite
 # open http://127.0.0.1:8090
