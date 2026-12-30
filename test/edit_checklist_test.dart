@@ -39,8 +39,11 @@ class _Store implements ChecklistStore {
 void main() {
   late _Store store;
 
-  Future<void> start(WidgetTester tester) async {
-    store = _Store(['Tent', 'Stove']);
+  Future<void> start(
+    WidgetTester tester, [
+    List<String> titles = const ['Tent', 'Stove'],
+  ]) async {
+    store = _Store(titles);
     await tester.pumpWidget(
       Provider<ChecklistStore>.value(
         value: store,
@@ -176,6 +179,35 @@ void main() {
       await tester.tap(find.byTooltip('Undo'));
       await tester.pumpAndSettle();
       expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('returns to its place when undoing and redoing', (
+      tester,
+    ) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      for (final button in ['Undo', 'Redo', 'Undo']) {
+        await tester.tap(find.byTooltip(button));
+        await tester.pumpAndSettle();
+      }
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('leaves focus alone when scrolled back to', (tester) async {
+      await start(tester, [for (var i = 0; i < 60; i++) 'Item $i']);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      final list = find.byType(Scrollable).first;
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextField, 'New item'));
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      await type(tester, 'Mallet');
+      expect((await save(tester))!.last, 'Mallet');
     });
 
     testWidgets('asks before being discarded', (tester) async {

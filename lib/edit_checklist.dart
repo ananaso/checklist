@@ -20,6 +20,15 @@ class _DraftItem {
   _DraftItem withTitle(String title) => _DraftItem(title, id: id, key: key);
 }
 
+/// The draft as it was before a change.
+typedef _Snapshot = ({
+  List<_DraftItem> items,
+
+  /// The insert field open then, if any, and the key of the item it was before.
+  int? opening,
+  Key? insertBefore,
+});
+
 /// An item title that edits in place. It shows plain text until tapped, since
 /// a live text field per row is costly to lay out in a long list. Reports
 /// changes on submit or when the field loses focus, so a typing session
@@ -126,11 +135,18 @@ class _InsertField extends StatefulWidget {
   const _InsertField({
     super.key,
     required this.controller,
+    required this.justOpened,
+    required this.onOpened,
     required this.onSubmitted,
     required this.onFocusLost,
   });
 
   final TextEditingController controller;
+
+  /// Whether this is the first time the field is shown, rather than a rebuild
+  /// after it scrolled out of view or moved to another row.
+  final bool justOpened;
+  final VoidCallback onOpened;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onFocusLost;
 
@@ -151,7 +167,14 @@ class _InsertFieldState extends State<_InsertField> {
     // autofocus is ignored while something else (the New Item field, another
     // row) holds focus, so ask for it once the field exists.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusNode.requestFocus();
+      if (!mounted) return;
+      // A rebuilt field mustn't pull focus from a field being typed in.
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (widget.justOpened ||
+          focused?.findAncestorStateOfType<EditableTextState>() == null) {
+        _focusNode.requestFocus();
+      }
+      widget.onOpened();
     });
   }
 
@@ -193,8 +216,8 @@ class _EditChecklistState extends State<EditChecklist> {
 
   /// Snapshots of [_items] for undo/redo. The items are immutable, so a
   /// shallow copy of the list is a full snapshot.
-  final List<List<_DraftItem>> _undoStack = [];
-  final List<List<_DraftItem>> _redoStack = [];
+  final List<_Snapshot> _undoStack = [];
+  final List<_Snapshot> _redoStack = [];
 
   /// Saving is disabled until the existing items have loaded, so an early
   /// Save can't overwrite them with an empty list.
@@ -220,6 +243,9 @@ class _EditChecklistState extends State<EditChecklist> {
   /// Counts openings of the insert field, each of which gets a new field that
   /// takes focus.
   int _insertOpening = 0;
+
+  /// Whether the latest opening has yet to be shown.
+  bool _insertJustOpened = false;
 
   /// Names of the lists this one inherits items from. Their items aren't
   /// editable here, so say why they're missing from the draft.
@@ -275,11 +301,11 @@ class _EditChecklistState extends State<EditChecklist> {
   /// undone. Any new change invalidates the redo history.
   void _edit(void Function() change) {
     setState(() {
-      final before = List.of(_items);
+      final before = _snapshot();
       _undoStack.add(before);
       _redoStack.clear();
       change();
-      _keepInsertPlace(before);
+      _keepInsertPlace(before.items);
     });
   }
 
@@ -287,21 +313,30 @@ class _EditChecklistState extends State<EditChecklist> {
 
   void _redo() => _restore(from: _redoStack, to: _undoStack);
 
-  void _restore({
-    required List<List<_DraftItem>> from,
-    required List<List<_DraftItem>> to,
-  }) {
+  void _restore({required List<_Snapshot> from, required List<_Snapshot> to}) {
     // An empty insert field isn't worth carrying over.
     if (_insertController.text.trim().isEmpty) _closeInsert();
     setState(() {
-      final before = List.of(_items);
+      final before = _snapshot();
+      final restored = from.removeLast();
       to.add(before);
       _items
         ..clear()
-        ..addAll(from.removeLast());
-      _keepInsertPlace(before);
+        ..addAll(restored.items);
+      // The same field goes back to where it was, say above a restored item.
+      if (_inserting && restored.opening == _insertOpening) {
+        _insertBefore = restored.insertBefore;
+      } else {
+        _keepInsertPlace(before.items);
+      }
     });
   }
+
+  _Snapshot _snapshot() => (
+    items: List.of(_items),
+    opening: _inserting ? _insertOpening : null,
+    insertBefore: _insertBefore,
+  );
 
   /// After the draft changed from [before], keeps the insert field at the same
   /// place: if the item below it is gone, moves it to the next one that's left.
@@ -355,6 +390,7 @@ class _EditChecklistState extends State<EditChecklist> {
       _inserting = true;
       _insertBefore = before;
       _insertOpening++;
+      _insertJustOpened = true;
     });
   }
 
@@ -482,6 +518,8 @@ class _EditChecklistState extends State<EditChecklist> {
   Widget _insertField() => _InsertField(
     key: ValueKey(_insertOpening),
     controller: _insertController,
+    justOpened: _insertJustOpened,
+    onOpened: () => _insertJustOpened = false,
     onSubmitted: _submitInsert,
     onFocusLost: _onInsertFocusLost,
   );
