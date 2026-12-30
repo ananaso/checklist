@@ -2,6 +2,8 @@
 /// every list that has any, in order.
 library;
 
+import 'package:flutter/foundation.dart';
+
 /// Every list that inheriting from [parentIds] brings in, themselves included,
 /// in the order their sections show: each list's own ancestors before it,
 /// parents in order, every list once.
@@ -31,4 +33,44 @@ Map<int, int> includedVia(List<int> parentIds, Map<int, List<int>> links) {
     }
   }
   return via;
+}
+
+/// The parents [childId] should have in [links], its links as they are now,
+/// after the user changed its parents from [before] to [after]. Only what the
+/// user changed is applied, so links added, removed or reordered elsewhere in
+/// the meantime stay that way. If both reordered the same links, the user's
+/// order wins. An added list that has come to inherit from [childId] is left
+/// out, since linking it would create a cycle.
+List<int> mergeParents(
+  int childId, {
+  required List<int> before,
+  required List<int> after,
+  required Map<int, List<int>> links,
+}) {
+  final current = links[childId] ?? const <int>[];
+  final theirs = [
+    for (final id in current)
+      if (!before.contains(id) || after.contains(id)) id,
+  ];
+  final ours = [
+    for (final id in after)
+      if (current.contains(id) ||
+          !before.contains(id) && !inheritedIds([id], links).contains(childId))
+        id,
+  ];
+  final reordered = !listEquals(
+    before.where(after.contains).toList(),
+    after.where(before.contains).toList(),
+  );
+  return reordered ? _withMissing(ours, theirs) : _withMissing(theirs, ours);
+}
+
+/// [order] with the ids only [other] has, each after the one it follows there.
+List<int> _withMissing(List<int> order, List<int> other) {
+  final result = [...order];
+  for (final (i, id) in other.indexed) {
+    if (result.contains(id)) continue;
+    result.insert(i == 0 ? 0 : result.indexOf(other[i - 1]) + 1, id);
+  }
+  return result;
 }
