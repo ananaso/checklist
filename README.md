@@ -22,10 +22,6 @@ The web and Android apps both call the server, so everyone logged in shares the
 same checklists, live. Neither works offline yet
 ([decision 0002](docs/decisions/0002-android-online-only.md)).
 
-⋮ → **Color** picks the app's color, for that browser or phone. Android 12 and
-later follow the wallpaper unless another color is chosen; the web and older
-phones start out teal.
-
 On first start the Android app asks for the server's address (`https` only),
 then **Log in** opens the server's login page in a browser tab. The app stays
 logged in as long as it is used at least once every 3 months
