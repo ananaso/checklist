@@ -110,6 +110,84 @@ void main() {
     expect(find.text('Tent'), findsOneWidget);
   });
 
+  group('text typed to insert but not submitted', () {
+    Future<void> typeOnly(WidgetTester tester, String text) async {
+      tester.testTextInput.enterText(text);
+      await tester.pump();
+    }
+
+    testWidgets('is saved where its field is', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('stays put when a row above is deleted', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Delete');
+      expect(find.text('Pegs'), findsOneWidget);
+      expect(await save(tester), ['Pegs', 'Stove']);
+    });
+
+    testWidgets('stays put when the row below is deleted', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      expect(find.text('Pegs'), findsOneWidget);
+      expect(await save(tester), ['Tent', 'Pegs']);
+    });
+
+    testWidgets('is added when inserting somewhere else', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Insert above');
+      await type(tester, 'Mallet');
+      expect(await save(tester), ['Mallet', 'Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('is added when inserting below the last row', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Insert below');
+      await type(tester, 'Mallet');
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove', 'Mallet']);
+    });
+
+    testWidgets('stays when its own place is chosen again', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Insert below');
+      await type(tester, 'Pegs and poles');
+      expect(await save(tester), ['Tent', 'Pegs and poles', 'Stove']);
+    });
+
+    testWidgets('survives undo', (tester) async {
+      await start(tester);
+      await choose(tester, 0, 'Delete');
+      await choose(tester, 0, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('asks before being discarded', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+    });
+  });
+
   testWidgets('tap targets are big enough', (tester) async {
     final semantics = tester.ensureSemantics();
     await start(tester);
