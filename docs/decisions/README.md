@@ -8,4 +8,4 @@ than rewriting its reasons.
 - [0002 Android app: online only, login in a web view](0002-android-online-only.md)
 - [0003 Performance timings are kept by the app itself](0003-performance-timings-in-the-app.md)
 - [0004 Android app: OAuth login, tokens checked by Authelia](0004-android-oauth-login.md)
-- [0005 Web app: WebAssembly for Chromium browsers](0005-web-wasm.md)
+- [0005 Web app: WebAssembly for Chromium browsers and Firefox](0005-web-wasm.md)
