@@ -3,7 +3,7 @@ import 'recorder.dart';
 /// The watched queries whose results each change can alter. Watches skip
 /// fetching after other changes, so a query missing here would go stale.
 const changeAffects = <String, Set<String>>{
-  'createChecklist': {'checklists'},
+  'createChecklist': {'checklists', 'groups'},
   'renameChecklist': {'checklists', 'checklistSections'},
   'setChecklistFavorite': {'checklists', 'checklistSections'},
   'setChecklistGroup': {'checklists', 'checklistSections'},

@@ -33,6 +33,24 @@ class _Store implements ChecklistStore {
   @override
   Stream<List<ChecklistGroup>> watchGroups() => Stream.value([]);
 
+  var failCreate = false;
+
+  @override
+  Future<Map<int, List<int>>> getParentLinks() async => {};
+
+  @override
+  Future<Checklist> createChecklist(
+    String title, {
+    int? groupId,
+    String? newGroupTitle,
+    List<int> parentIds = const [],
+  }) async {
+    if (failCreate) throw const RemoteStoreException('Offline');
+    final created = _checklist(3, title);
+    change([...lists, created]);
+    return created;
+  }
+
   @override
   Stream<List<ChecklistSection>> watchChecklistSections(int id) =>
       Stream.value([
@@ -125,6 +143,60 @@ void main() {
 
   final lists = find.text('Checklists');
   final button = find.byType(FloatingActionButton);
+
+  /// Makes a list named "Trip", inheriting from "Camping" if [inherit].
+  Future<void> create(WidgetTester tester, {bool inherit = false}) async {
+    await tester.tap(find.byTooltip('New checklist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Trip');
+    if (inherit) {
+      await tester.tap(find.text('Inherits from'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Camping'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+  }
+
+  for (final (name, size) in [('narrow', _phone), ('wide', _desktop)]) {
+    testWidgets('a new list with parents opens as it is ($name)', (
+      tester,
+    ) async {
+      await start(tester, size);
+      await create(tester, inherit: true);
+
+      expect(find.byType(EditChecklist), findsNothing);
+      expect(
+        tester
+            .widget<ChecklistScreen>(find.byType(ChecklistScreen))
+            .checklist
+            .title,
+        'Trip',
+      );
+    });
+
+    testWidgets('a new empty list opens for typing items ($name)', (
+      tester,
+    ) async {
+      await start(tester, size);
+      store.itemsPerList = 0;
+      await create(tester);
+
+      expect(find.byType(EditChecklist), findsOneWidget);
+    });
+  }
+
+  testWidgets('says so when a list cannot be created', (tester) async {
+    await start(tester, _phone);
+    store.failCreate = true;
+    await create(tester);
+
+    expect(find.textContaining('Couldn\'t create the checklist'), findsOne);
+    expect(find.byType(EditChecklist), findsNothing);
+  });
 
   testWidgets('a narrow window opens a list over the others', (tester) async {
     await start(tester, _phone);

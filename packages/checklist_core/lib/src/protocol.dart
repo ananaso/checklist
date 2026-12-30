@@ -86,7 +86,14 @@ Future<Json> dispatchRpc(
     case 'checklists':
       return encodeChecklists(await store.watchChecklists().first);
     case 'createChecklist':
-      return (await store.createChecklist(a.title('title'))).toJson();
+      final created = await store.createChecklist(
+        a.title('title'),
+        // Optional, as older apps send only the title.
+        groupId: a.intOrNull('groupId'),
+        newGroupTitle: a.titleOrNull('newGroupTitle'),
+        parentIds: a.intListOrEmpty('parentIds'),
+      );
+      return created.toJson();
     case 'renameChecklist':
       return _done(store.renameChecklist(a.int_('id'), a.title('title')));
     case 'setChecklistFavorite':
@@ -268,10 +275,15 @@ class _Args {
     return value;
   }
 
+  String? titleOrNull(String name) => _args[name] == null ? null : title(name);
+
   List<int> intList(String name) => switch (_args[name]) {
     final List<Object?> v when v.every((e) => e is int) => v.cast<int>(),
     _ => _bad(name, 'a list of integers'),
   };
+
+  List<int> intListOrEmpty(String name) =>
+      _args[name] == null ? const [] : intList(name);
 
   List<({int? id, String title})> itemEdits() {
     final value = _args['items'];

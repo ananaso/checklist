@@ -522,8 +522,19 @@ class RemoteChecklistStore implements ChecklistStore {
       _watch('checklists', const {}, decodeChecklists);
 
   @override
-  Future<Checklist> createChecklist(String title) async => Checklist.fromJson(
-    await _call('createChecklist', {'title': title}) as Map<String, dynamic>,
+  Future<Checklist> createChecklist(
+    String title, {
+    int? groupId,
+    String? newGroupTitle,
+    List<int> parentIds = const [],
+  }) async => Checklist.fromJson(
+    await _call('createChecklist', {
+          'title': title,
+          'groupId': groupId,
+          'newGroupTitle': newGroupTitle,
+          'parentIds': parentIds,
+        })
+        as Map<String, dynamic>,
   );
 
   @override
