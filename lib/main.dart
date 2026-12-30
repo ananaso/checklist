@@ -7,6 +7,7 @@ import 'app.dart';
 import 'checked_items.dart';
 import 'perf/perf.dart';
 import 'root/root.dart';
+import 'theme_color.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +21,8 @@ void main() {
       ..showSnackBar(SnackBar(content: Text(error.message)));
     return true;
   };
-  // Not awaited, to keep startup quick: open lists follow it once it loads.
+  // Not awaited, to keep startup quick: the app follows them once they load.
   loadCheckedItems();
+  loadThemeColor();
   runApp(const ChecklistRoot());
 }
