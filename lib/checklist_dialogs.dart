@@ -96,54 +96,79 @@ Future<void> editChecklistParents(
   final all = await database.watchChecklists().first;
   final descendants = await database.getDescendantIds(checklist.id);
   final links = await database.getParentLinks();
-  final current = links[checklist.id] ?? const [];
+  final groups = await database.watchGroups().first;
   if (!context.mounted) return;
 
-  final eligible = [
-    for (final c in all)
-      if (c.id != checklist.id && !descendants.contains(c.id)) c,
-  ];
-  // Lists in the same group are the likeliest picks, so they come first.
-  final groupId = checklist.groupId;
-  final sameGroup = [
-    if (groupId != null)
-      for (final c in eligible)
-        if (c.groupId == groupId) c,
-  ];
-  final candidates = [
-    ...sameGroup,
-    for (final c in eligible)
-      if (groupId == null || c.groupId != groupId) c,
-  ];
-  final groupTitles = {
-    for (final g in await database.watchGroups().first) g.id: g.title,
-  };
-  final groupTitle = groupId == null ? null : groupTitles[groupId];
-  if (!context.mounted) return;
-  final choice = await showDialog<_ParentChoice>(
-    context: context,
-    builder: (context) => _ParentPickerDialog(
-      candidates: candidates,
-      initial: current,
-      links: links,
-      groupTitle: groupTitle,
-      groupTitles: groupTitles,
-      sameGroupCount: sameGroup.length,
-    ),
+  final choice = await _pickParents(
+    context,
+    candidates: [
+      for (final c in all)
+        if (c.id != checklist.id && !descendants.contains(c.id)) c,
+    ],
+    initial: links[checklist.id] ?? const [],
+    links: links,
+    groups: groups,
+    groupId: checklist.groupId,
+    confirmLabel: 'Save',
   );
   if (choice == null) return;
-  var parents = choice.order;
-  if (choice.redundant.isNotEmpty) {
-    // The links may have changed elsewhere while the dialog was open, and
-    // dropping a link that is now needed would lose items and their checks.
-    final stillIncluded = includedVia(parents, await database.getParentLinks());
-    parents = [
-      for (final id in parents)
-        if (!choice.redundant.contains(id) || !stillIncluded.containsKey(id))
-          id,
-    ];
-  }
-  await database.setChecklistParents(checklist.id, parents);
+  await database.setChecklistParents(
+    checklist.id,
+    await _parentsToSave(database, choice),
+  );
+}
+
+/// Shows the parent picker for a list in group [groupId]. Resolves to null if
+/// cancelled.
+Future<_ParentChoice?> _pickParents(
+  BuildContext context, {
+  required List<Checklist> candidates,
+  required List<int> initial,
+  required Map<int, List<int>> links,
+  required List<ChecklistGroup> groups,
+  required int? groupId,
+  required String confirmLabel,
+}) {
+  // Lists in the same group are the likeliest picks, so they come first.
+  final sameGroup = [
+    if (groupId != null)
+      for (final c in candidates)
+        if (c.groupId == groupId) c,
+  ];
+  final groupTitles = {for (final g in groups) g.id: g.title};
+  return showDialog<_ParentChoice>(
+    context: context,
+    builder: (context) => _ParentPickerDialog(
+      candidates: [
+        ...sameGroup,
+        for (final c in candidates)
+          if (groupId == null || c.groupId != groupId) c,
+      ],
+      initial: initial,
+      links: links,
+      groupTitle: groupId == null ? null : groupTitles[groupId],
+      groupTitles: groupTitles,
+      sameGroupCount: sameGroup.length,
+      confirmLabel: confirmLabel,
+    ),
+  );
+}
+
+/// The parents in [choice] that are to be linked, without the ones the picker
+/// said would be dropped.
+Future<List<int>> _parentsToSave(
+  ChecklistStore database,
+  _ParentChoice choice,
+) async {
+  final parents = choice.order;
+  if (choice.redundant.isEmpty) return parents;
+  // The links may have changed elsewhere since the picker opened, and dropping
+  // a link that is now needed would lose items and their checks.
+  final stillIncluded = includedVia(parents, await database.getParentLinks());
+  return [
+    for (final id in parents)
+      if (!choice.redundant.contains(id) || !stillIncluded.containsKey(id)) id,
+  ];
 }
 
 /// Multi-select of lists to inherit from, with the chosen ones shown first
@@ -158,6 +183,7 @@ class _ParentPickerDialog extends StatefulWidget {
     required this.candidates,
     required this.initial,
     required this.links,
+    required this.confirmLabel,
     this.groupTitle,
     this.groupTitles = const {},
     this.sameGroupCount = 0,
@@ -168,6 +194,7 @@ class _ParentPickerDialog extends StatefulWidget {
 
   /// The direct parents of every list that has any.
   final Map<int, List<int>> links;
+  final String confirmLabel;
   final String? groupTitle;
 
   /// Group titles by group id, shown under each list so same-named lists in
@@ -342,7 +369,7 @@ class _ParentPickerDialogState extends State<_ParentPickerDialog> {
         TextButton(
           onPressed: () =>
               Navigator.of(context).pop((order: _order, redundant: redundant)),
-          child: const Text('Save'),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );
@@ -380,7 +407,83 @@ Future<void> deleteGroupWithConfirmation(
   if (confirmed == true) await database.deleteGroup(group.id);
 }
 
-typedef _GroupChoice = ({int? groupId, bool createNew});
+/// A group picked for a list: an existing one, a new one still to be created
+/// as [newTitle], or with both null, none.
+typedef _GroupChoice = ({int? id, String? newTitle});
+
+/// Lets the user pick a group, no group, or name a new one. [current] is
+/// ticked. Resolves to null if cancelled.
+Future<_GroupChoice?> _pickGroup(
+  BuildContext context, {
+  required String heading,
+  required List<ChecklistGroup> groups,
+  required _GroupChoice current,
+}) async {
+  const check = Icon(Icons.check);
+  final choice = await showDialog<({_GroupChoice group, bool createNew})>(
+    context: context,
+    builder: (context) {
+      void pick(_GroupChoice group, {bool createNew = false}) =>
+          Navigator.of(context).pop((group: group, createNew: createNew));
+      return AlertDialog(
+        title: Text(heading),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                leading: current.id == null && current.newTitle == null
+                    ? check
+                    : null,
+                title: const Text('No group'),
+                onTap: () => pick((id: null, newTitle: null)),
+              ),
+              for (final group in groups)
+                ListTile(
+                  leading: current.id == group.id ? check : null,
+                  title: Text(group.title),
+                  onTap: () => pick((id: group.id, newTitle: null)),
+                ),
+              if (current.newTitle case final title?)
+                ListTile(
+                  leading: check,
+                  title: Text(title),
+                  onTap: () => pick(current),
+                ),
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: const Text('New group'),
+                onTap: () => pick(current, createNew: true),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      );
+    },
+  );
+  if (choice == null) return null;
+  if (!choice.createNew) return choice.group;
+  if (!context.mounted) return null;
+  final title = await showDialog<String>(
+    context: context,
+    builder: (context) =>
+        const ChecklistNameDialog(heading: 'New group', confirmLabel: 'Create'),
+  );
+  return title == null ? null : (id: null, newTitle: title);
+}
+
+/// The id of the group in [choice], creating it first if it is new.
+Future<int?> _groupIdFor(ChecklistStore database, _GroupChoice choice) async {
+  final title = choice.newTitle;
+  return title == null ? choice.id : (await database.createGroup(title)).id;
+}
 
 /// Lets the user file [checklist] under a group, no group, or a new group,
 /// and saves the choice.
@@ -392,38 +495,191 @@ Future<void> moveChecklistToGroup(
   final groups = await database.watchGroups().first;
   if (!context.mounted) return;
 
-  final choice = await showDialog<_GroupChoice>(
+  final choice = await _pickGroup(
+    context,
+    heading: 'Move to group',
+    groups: groups,
+    current: (id: checklist.groupId, newTitle: null),
+  );
+  if (choice == null) return;
+  await database.setChecklistGroup(
+    checklist.id,
+    await _groupIdFor(database, choice),
+  );
+}
+
+typedef _NewChecklist = ({
+  String title,
+  _GroupChoice group,
+  _ParentChoice? parents,
+});
+
+/// Asks for a new checklist's name, and optionally the lists it inherits from
+/// and its group, then creates it. The inheritance row is left out unless
+/// [canInherit], that is, there are lists to inherit from. Resolves to null if
+/// cancelled.
+Future<({Checklist checklist, bool inherits})?> createChecklistWithDialog(
+  BuildContext context,
+  ChecklistStore database, {
+  required bool canInherit,
+}) async {
+  final choice = await showDialog<_NewChecklist>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Move to group'),
+    builder: (context) =>
+        _NewChecklistDialog(database: database, canInherit: canInherit),
+  );
+  if (choice == null) return null;
+  final parentChoice = choice.parents;
+  final parents = parentChoice == null
+      ? const <int>[]
+      : await _parentsToSave(database, parentChoice);
+  final checklist = await database.createChecklist(
+    choice.title,
+    groupId: choice.group.id,
+    newGroupTitle: choice.group.newTitle,
+    parentIds: parents,
+  );
+  return (checklist: checklist, inherits: parents.isNotEmpty);
+}
+
+/// The name of a new checklist, with rows that open the parent and group
+/// pickers. Only what's picked is fetched, so that just naming a list is
+/// immediate.
+class _NewChecklistDialog extends StatefulWidget {
+  const _NewChecklistDialog({required this.database, required this.canInherit});
+
+  final ChecklistStore database;
+  final bool canInherit;
+
+  @override
+  State<_NewChecklistDialog> createState() => _NewChecklistDialogState();
+}
+
+class _NewChecklistDialogState extends State<_NewChecklistDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  _GroupChoice _group = (id: null, newTitle: null);
+  String? _groupTitle;
+  _ParentChoice? _parents;
+
+  /// The titles of the lists the parent picker offered, by id.
+  Map<int, String> _titles = {};
+
+  /// Whether a picker is being opened, so that a second tap can't open two.
+  bool _opening = false;
+
+  Future<void> _open(Future<void> Function() picker) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await picker();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _chooseParents() => _open(() async {
+    final all = await widget.database.watchChecklists().first;
+    final links = await widget.database.getParentLinks();
+    final groups = await widget.database.watchGroups().first;
+    if (!mounted) return;
+    final choice = await _pickParents(
+      context,
+      candidates: all,
+      initial: _parents?.order ?? const [],
+      links: links,
+      groups: groups,
+      groupId: _group.id,
+      confirmLabel: 'Done',
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _parents = choice;
+      _titles = {for (final c in all) c.id: c.title};
+    });
+  });
+
+  Future<void> _chooseGroup() => _open(() async {
+    final groups = await widget.database.watchGroups().first;
+    if (!mounted) return;
+    final choice = await _pickGroup(
+      context,
+      heading: 'Group',
+      groups: groups,
+      current: _group,
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _group = choice;
+      _groupTitle =
+          choice.newTitle ??
+          groups.where((g) => g.id == choice.id).firstOrNull?.title;
+    });
+  });
+
+  void _submit() {
+    final title = _controller.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = 'Name can\'t be empty');
+      return;
+    }
+    Navigator.of(context).pop((title: title, group: _group, parents: _parents));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _row(IconData icon, String label, String value, VoidCallback onTap) =>
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon),
+        title: Text(label),
+        subtitle: Text(value),
+        onTap: onTap,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final parents = [
+      for (final id in _parents?.order ?? const <int>[])
+        if (!_parents!.redundant.contains(id)) ?_titles[id],
+    ];
+    return AlertDialog(
+      title: const Text('New checklist'),
+      // A phone's keyboard leaves little room for the rows.
+      scrollable: true,
       content: SizedBox(
         width: double.maxFinite,
-        child: ListView(
-          shrinkWrap: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              leading: checklist.groupId == null
-                  ? const Icon(Icons.check)
-                  : null,
-              title: const Text('No group'),
-              onTap: () =>
-                  Navigator.of(context).pop((groupId: null, createNew: false)),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(labelText: 'Name', errorText: _error),
             ),
-            for (final group in groups)
-              ListTile(
-                leading: checklist.groupId == group.id
-                    ? const Icon(Icons.check)
-                    : null,
-                title: Text(group.title),
-                onTap: () => Navigator.of(
-                  context,
-                ).pop((groupId: group.id, createNew: false)),
+            const SizedBox(height: 8),
+            if (widget.canInherit)
+              _row(
+                Icons.account_tree_outlined,
+                'Inherits from',
+                parents.isEmpty ? 'Nothing' : parents.join(', '),
+                _chooseParents,
               ),
-            ListTile(
-              leading: const Icon(Icons.add),
-              title: const Text('New group'),
-              onTap: () =>
-                  Navigator.of(context).pop((groupId: null, createNew: true)),
+            _row(
+              Icons.folder_outlined,
+              'Group',
+              _groupTitle ?? 'No group',
+              _chooseGroup,
             ),
           ],
         ),
@@ -433,23 +689,10 @@ Future<void> moveChecklistToGroup(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
+        TextButton(onPressed: _submit, child: const Text('Create')),
       ],
-    ),
-  );
-  if (choice == null) return;
-  if (!choice.createNew) {
-    await database.setChecklistGroup(checklist.id, choice.groupId);
-    return;
+    );
   }
-  if (!context.mounted) return;
-  final title = await showDialog<String>(
-    context: context,
-    builder: (context) =>
-        const ChecklistNameDialog(heading: 'New group', confirmLabel: 'Create'),
-  );
-  if (title == null) return;
-  final group = await database.createGroup(title);
-  await database.setChecklistGroup(checklist.id, group.id);
 }
 
 typedef _SplitChoice = ({
