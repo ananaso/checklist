@@ -39,8 +39,11 @@ class _Store implements ChecklistStore {
 void main() {
   late _Store store;
 
-  Future<void> start(WidgetTester tester) async {
-    store = _Store(['Tent', 'Stove']);
+  Future<void> start(
+    WidgetTester tester, [
+    List<String> titles = const ['Tent', 'Stove'],
+  ]) async {
+    store = _Store(titles);
     await tester.pumpWidget(
       Provider<ChecklistStore>.value(
         value: store,
@@ -108,6 +111,170 @@ void main() {
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
     expect(find.text('Tent'), findsOneWidget);
+  });
+
+  group('text typed to insert but not submitted', () {
+    Future<void> typeOnly(WidgetTester tester, String text) async {
+      tester.testTextInput.enterText(text);
+      await tester.pump();
+    }
+
+    testWidgets('is saved where its field is', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('stays put when a row above is deleted', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Delete');
+      expect(find.text('Pegs'), findsOneWidget);
+      expect(await save(tester), ['Pegs', 'Stove']);
+    });
+
+    testWidgets('stays put when the row below is deleted', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      expect(find.text('Pegs'), findsOneWidget);
+      expect(await save(tester), ['Tent', 'Pegs']);
+    });
+
+    testWidgets('is added when inserting somewhere else', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Insert above');
+      await type(tester, 'Mallet');
+      expect(await save(tester), ['Mallet', 'Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('is added when inserting below the last row', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Insert below');
+      await type(tester, 'Mallet');
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove', 'Mallet']);
+    });
+
+    testWidgets('stays when its own place is chosen again', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Insert below');
+      await type(tester, 'Pegs and poles');
+      expect(await save(tester), ['Tent', 'Pegs and poles', 'Stove']);
+    });
+
+    testWidgets('survives undo', (tester) async {
+      await start(tester);
+      await choose(tester, 0, 'Delete');
+      await choose(tester, 0, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('returns to its place when undoing and redoing', (
+      tester,
+    ) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      for (final button in ['Undo', 'Redo', 'Undo']) {
+        await tester.tap(find.byTooltip(button));
+        await tester.pumpAndSettle();
+      }
+      expect(await save(tester), ['Tent', 'Pegs', 'Stove']);
+    });
+
+    testWidgets('leaves focus alone when scrolled back to', (tester) async {
+      await start(tester, [for (var i = 0; i < 60; i++) 'Item $i']);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      final list = find.byType(Scrollable).first;
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextField, 'New item'));
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      await type(tester, 'Mallet');
+      expect((await save(tester))!.last, 'Mallet');
+    });
+
+    /// Moves a row as dragging its handle would.
+    Future<void> move(WidgetTester tester, int from, int to) async {
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .onReorderItem!(from, to);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (action, row, moved, to, expected) in [
+      ('Insert below', 0, 0, 2, ['Stove', 'Lamp', 'Tent', 'Pegs']),
+      ('Insert below', 0, 1, 2, ['Tent', 'Pegs', 'Lamp', 'Stove']),
+      ('Insert above', 1, 1, 0, ['Pegs', 'Stove', 'Tent', 'Lamp']),
+      ('Insert above', 1, 0, 2, ['Pegs', 'Stove', 'Lamp', 'Tent']),
+    ]) {
+      testWidgets('$action row $row follows it when row $moved moves', (
+        tester,
+      ) async {
+        await start(tester, ['Tent', 'Stove', 'Lamp']);
+        await choose(tester, row, action);
+        await typeOnly(tester, 'Pegs');
+        await move(tester, moved, to);
+        expect(await save(tester), expected);
+      });
+    }
+
+    testWidgets('below a deleted row moves below the one above', (
+      tester,
+    ) async {
+      await start(tester, ['Tent', 'Stove', 'Lamp']);
+      await choose(tester, 1, 'Insert below');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      await move(tester, 0, 1);
+      expect(await save(tester), ['Lamp', 'Tent', 'Pegs']);
+    });
+
+    testWidgets('below the only row above stays at the top', (tester) async {
+      await start(tester);
+      await choose(tester, 0, 'Insert below');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Delete');
+      expect(await save(tester), ['Pegs', 'Stove']);
+    });
+
+    testWidgets('keeps its place through a run below a row and undo', (
+      tester,
+    ) async {
+      await start(tester, ['Tent', 'Stove', 'Lamp']);
+      await choose(tester, 0, 'Insert below');
+      await type(tester, 'Pegs');
+      await type(tester, 'Mallet');
+      await typeOnly(tester, 'Rope');
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(await save(tester), ['Tent', 'Pegs', 'Rope', 'Stove', 'Lamp']);
+    });
+
+    testWidgets('asks before being discarded', (tester) async {
+      await start(tester);
+      await choose(tester, 1, 'Insert above');
+      await typeOnly(tester, 'Pegs');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+    });
   });
 
   testWidgets('tap targets are big enough', (tester) async {
