@@ -1,4 +1,5 @@
 import 'package:checklist/app.dart';
+import 'package:checklist/inherited_section.dart';
 import 'package:checklist/layout.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:material_ui/material_ui.dart';
@@ -203,9 +204,13 @@ class _InsertFieldState extends State<_InsertField> {
 }
 
 class EditChecklist extends StatefulWidget {
-  const EditChecklist({super.key, required this.checklistId});
+  const EditChecklist({super.key, required this.checklistId, this.sourceTitle});
 
   final int checklistId;
+
+  /// Set when opened from a list that inherits this one: the screen then
+  /// names it, and says that changes reach other lists too.
+  final String? sourceTitle;
 
   @override
   State<EditChecklist> createState() => _EditChecklistState();
@@ -252,9 +257,12 @@ class _EditChecklistState extends State<EditChecklist> {
   /// Whether the latest opening has yet to be shown.
   bool _insertJustOpened = false;
 
-  /// Names of the lists this one inherits items from. Their items aren't
-  /// editable here, so say why they're missing from the draft.
-  List<String> _inheritedFrom = const [];
+  /// The items this list inherits, by the list they come from. They aren't
+  /// part of the draft.
+  List<ChecklistSection> _inherited = const [];
+
+  /// The ids of the source lists whose sections are open.
+  final Set<int> _expanded = {};
 
   @override
   void initState() {
@@ -279,10 +287,7 @@ class _EditChecklistState extends State<EditChecklist> {
     final sections = results[0] as List<ChecklistSection>;
     final existing = results[1] as List<ChecklistItem>;
     setState(() {
-      _inheritedFrom = [
-        for (final s in sections)
-          if (s.source.id != widget.checklistId) s.label,
-      ];
+      _inherited = _inheritedOf(sections);
       _items.addAll(
         existing.map((item) => _DraftItem(item.title, id: item.id)),
       );
@@ -294,6 +299,39 @@ class _EditChecklistState extends State<EditChecklist> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focusNode.requestFocus();
       });
+    }
+  }
+
+  List<ChecklistSection> _inheritedOf(List<ChecklistSection> sections) => [
+    for (final section in sections)
+      if (section.source.id != widget.checklistId) section,
+  ];
+
+  /// Opens [source] for editing on top of this screen, which keeps its draft,
+  /// then shows what became of the inherited items.
+  Future<void> _editSource(Checklist source) async {
+    final database = Provider.of<ChecklistStore>(context, listen: false);
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await _commitPendingEdit();
+    if (!mounted) return;
+    await navigator.push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (context) =>
+            EditChecklist(checklistId: source.id, sourceTitle: source.title),
+      ),
+    );
+    if (!mounted) return;
+    try {
+      final sections = await database
+          .watchChecklistSections(widget.checklistId)
+          .first;
+      if (mounted) setState(() => _inherited = _inheritedOf(sections));
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Inherited items not refreshed. $error')),
+      );
     }
   }
 
@@ -594,7 +632,10 @@ class _EditChecklistState extends State<EditChecklist> {
       onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Edit list'),
+          title: Text(switch (widget.sourceTitle) {
+            final title? => 'Edit $title',
+            null => 'Edit list',
+          }),
           actions: [
             IconButton(
               icon: const Icon(Icons.undo),
@@ -631,12 +672,12 @@ class _EditChecklistState extends State<EditChecklist> {
     );
     return Column(
       children: [
-        if (_inheritedFrom.isNotEmpty)
+        if (widget.sourceTitle != null)
           Padding(
             padding: textSides + const EdgeInsets.only(top: 16),
             child: Text(
-              'Also includes items from ${_inheritedFrom.join(', ')}',
-              style: Theme.of(context).textTheme.bodySmall,
+              'Changes here show in every list that inherits from this one.',
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
         Expanded(child: _draftList(sides)),
@@ -655,6 +696,35 @@ class _EditChecklistState extends State<EditChecklist> {
     );
   }
 
+  /// The inherited sections, above the list's own items as in the checklist
+  /// itself, then the heading for those.
+  Widget _inheritedHeader() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final section in _inherited)
+        InheritedSection(
+          key: ValueKey(section.source.id),
+          section: section,
+          expanded: _expanded.contains(section.source.id),
+          onToggle: () => setState(() {
+            if (!_expanded.remove(section.source.id)) {
+              _expanded.add(section.source.id);
+            }
+          }),
+          onEdit: () => _editSource(section.source),
+        ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Text(
+          'This list',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      ),
+    ],
+  );
+
   Widget _draftList(EdgeInsets padding) {
     if (_error case final error?) {
       return LoadError(error: error, onRetry: _retry);
@@ -668,6 +738,7 @@ class _EditChecklistState extends State<EditChecklist> {
       buildDefaultDragHandles: false,
       itemCount: _items.length,
       onReorderItem: _reorder,
+      header: _inherited.isEmpty ? null : _inheritedHeader(),
       // Each row carries the field for inserting above or below it. With no row
       // to carry it, it's the footer.
       footer: _inserting && _insertRow == null ? _insertField() : null,
