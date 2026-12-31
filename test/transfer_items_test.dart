@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:checklist/checked_items.dart';
 import 'package:checklist/checklist_screen.dart';
 import 'package:checklist_core/checklist_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,8 +52,21 @@ class _Store implements ChecklistStore {
         ChecklistSection(_ride, _own),
       ]);
 
+  final _checkWatches = <MultiStreamController<Set<int>>>[];
+
+  /// Checks [itemIds], as another device would.
+  void check(Set<int> itemIds) {
+    for (final watch in _checkWatches) {
+      watch.add(itemIds);
+    }
+  }
+
   @override
-  Stream<Set<int>> watchCheckedItemIds(int checklistId) => Stream.value({});
+  Stream<Set<int>> watchCheckedItemIds(int checklistId) =>
+      Stream.multi((watch) {
+        _checkWatches.add(watch);
+        watch.add({});
+      });
 
   @override
   Future<void> setItemChecked(
@@ -126,6 +142,22 @@ void main() {
     expect(find.byType(Checkbox), findsNWidgets(3));
   });
 
+  testWidgets('a selected item stays shown when checked elsewhere', (
+    tester,
+  ) async {
+    checkedItems.value = CheckedItems.hidden;
+    addTearDown(() => checkedItems.value = CheckedItems.inPlace);
+    await open(tester);
+    await select(tester, 'Helmet');
+    store.check({2, 3});
+    await tester.pumpAndSettle();
+    expect(find.text('Helmet'), findsOneWidget);
+    expect(find.text('Pump'), findsNothing);
+
+    await tap(tester, find.text('Helmet'));
+    expect(find.text('Helmet'), findsNothing);
+  });
+
   testWidgets('back ends selecting', (tester) async {
     await open(tester);
     await tap(tester, find.byTooltip('More'));
@@ -173,6 +205,7 @@ void main() {
 
     await select(tester, 'Pump');
     await tap(tester, find.byTooltip('Copy to list'));
+    expect(find.text('Copies will show twice here'), findsOneWidget);
     await tap(tester, find.text('Other'));
     expect(store.transferred!.copy, isTrue);
     expect(find.text('Copied "Pump" to "Other"'), findsOneWidget);

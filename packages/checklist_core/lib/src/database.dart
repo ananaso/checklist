@@ -240,6 +240,8 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
         final parentIds = await getChecklistParentIds(id);
         for (final child in await getChildren(id)) {
           final existing = await getChecklistItems(child.id);
+          // Items moved out leave gaps, so counting the rest won't do.
+          final end = existing.isEmpty ? 0 : existing.last.position + 1;
           // The child and everything below it saw these items through it.
           final viewers = [child.id, ...await getDescendantIds(child.id)];
           final checkedIds = {
@@ -251,7 +253,7 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
               ChecklistItemsCompanion.insert(
                 checklistId: child.id,
                 title: item.title,
-                position: existing.length + i,
+                position: end + i,
               ),
             );
             // Keep their progress on items they showed before the copy.

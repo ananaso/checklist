@@ -753,8 +753,10 @@ Future<({ItemTransfer transfer, String message})?> transferItemsWithDialog(
                       title: Text(c.title),
                       subtitle: switch ([
                         ?groupTitles[c.groupId],
-                        if (!copy && inherited.contains(c.id))
-                          'Items still show here',
+                        if (inherited.contains(c.id))
+                          copy
+                              ? 'Copies will show twice here'
+                              : 'Items still show here',
                       ]) {
                         [] => null,
                         final lines => Text(lines.join('\n')),

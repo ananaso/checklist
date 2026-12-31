@@ -718,6 +718,21 @@ void main() {
       expect(await db.getCheckedItemIds(ride.id), {helmet});
     });
 
+    test('copied items follow those left after a move', () async {
+      await db.transferItems(ride.id, other.id, {
+        await id(ride, 'Helmet'),
+        await id(ride, 'Pump'),
+      }, copy: false);
+      await db.saveChecklistItems(base.id, [
+        (id: await id(base, 'Bib'), title: 'Bib'),
+        (id: null, title: 'Gloves'),
+      ]);
+
+      await db.deleteChecklist(base.id, copyToChildren: true);
+
+      expect(await own(ride), ['Lights', 'Bib', 'Gloves']);
+    });
+
     test("another list's items are ignored", () async {
       final transfer = await db.transferItems(ride.id, other.id, {
         await id(base, 'Bib'),

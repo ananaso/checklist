@@ -112,7 +112,7 @@ class _ChecklistViewState extends State<ChecklistView> {
     setState(() => _rows = _buildRows());
   }
 
-  void _showSelection() => setState(() {});
+  void _showSelection() => _rebuildRows();
 
   /// Unselects items that have left the list, say by being deleted elsewhere.
   void _pruneSelection(List<ChecklistSection> sections) {
@@ -231,9 +231,16 @@ class _ChecklistViewState extends State<ChecklistView> {
     final checked = choice == CheckedItems.inPlace
         ? const <int>{}
         : _checked ?? const <int>{};
+    // A selected item stays in sight even if it gets checked elsewhere, so
+    // that nothing hidden is moved.
+    final selected = choice == CheckedItems.hidden
+        ? widget.selection.value ?? const <int>{}
+        : const <int>{};
     final rows = <_Row>[];
     for (final section in sections) {
-      final items = section.items.where((i) => !checked.contains(i.id));
+      final items = section.items.where(
+        (i) => !checked.contains(i.id) || selected.contains(i.id),
+      );
       if (items.isEmpty) continue;
       if (showHeaders) {
         rows.add(
@@ -347,7 +354,10 @@ class _ChecklistViewState extends State<ChecklistView> {
             return GestureDetector(
               key: ValueKey(item.id),
               onLongPress: item.checklistId == widget.checklistId
-                  ? () => _toggleSelected(item.id)
+                  ? () {
+                      Feedback.forLongPress(context);
+                      _toggleSelected(item.id);
+                    }
                   : null,
               child: CheckboxListTile(
                 key: ValueKey(item.id),
