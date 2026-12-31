@@ -20,6 +20,8 @@ const _names = {
   'action.renameChecklist': 'Renaming a list',
   'action.deleteChecklist': 'Deleting a list',
   'action.splitChecklist': 'Splitting a list',
+  'action.transferItems': 'Moving or copying items',
+  'action.undoTransfer': 'Undoing a move or copy',
   'action.setChecklistFavorite': 'Changing a favorite',
   'action.setChecklistGroup': 'Moving a list to a group',
   'action.setChecklistParents': 'Changing what a list inherits',

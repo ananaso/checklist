@@ -55,6 +55,8 @@ const mutatingMethods = {
   'setChecklistGroup',
   'deleteChecklist',
   'splitChecklist',
+  'transferItems',
+  'undoTransfer',
   'createGroup',
   'renameGroup',
   'setGroupCollapsed',
@@ -126,6 +128,24 @@ Future<Json> dispatchRpc(
         ),
       );
       return created.toJson();
+    case 'transferItems':
+      final fromId = a.int_('fromId');
+      final toId = a.int_('toId');
+      if (fromId == toId) {
+        throw const RpcException(
+          RpcErrorType.badRequest,
+          'Items can\'t be moved to the list they are in',
+        );
+      }
+      final transfer = await store.transferItems(
+        fromId,
+        toId,
+        a.intList('itemIds').toSet(),
+        copy: a.bool_('copy'),
+      );
+      return transfer.toJson();
+    case 'undoTransfer':
+      return _done(store.undoTransfer(a.transfer('transfer')));
 
     // Groups.
     case 'groups':
@@ -260,6 +280,17 @@ class _Args {
     final bool v => v,
     _ => _bad(name, 'true or false'),
   };
+
+  ItemTransfer transfer(String name) {
+    if (_args[name] case final Map<String, dynamic> json) {
+      try {
+        return ItemTransfer.fromJson(json);
+      } on TypeError {
+        // Reported below.
+      }
+    }
+    _bad(name, 'an item transfer');
+  }
 
   String string(String name) => switch (_args[name]) {
     final String v => v,

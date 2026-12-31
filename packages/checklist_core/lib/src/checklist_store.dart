@@ -41,6 +41,18 @@ abstract interface class ChecklistStore {
     required SplitDirection direction,
   });
 
+  /// Moves or copies [itemIds] from [fromId] to [toId]; see
+  /// [AppDatabase.transferItems].
+  Future<ItemTransfer> transferItems(
+    int fromId,
+    int toId,
+    Set<int> itemIds, {
+    required bool copy,
+  });
+
+  /// Takes back a [transferItems]; see [AppDatabase.undoTransfer].
+  Future<void> undoTransfer(ItemTransfer transfer);
+
   // Groups.
 
   /// Streams all groups sorted alphabetically by title (ignoring case),

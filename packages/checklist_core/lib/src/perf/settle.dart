@@ -9,6 +9,8 @@ const changeAffects = <String, Set<String>>{
   'setChecklistGroup': {'checklists', 'checklistSections'},
   'deleteChecklist': {'checklists', 'checklistSections', 'checkedItemIds'},
   'splitChecklist': {'checklists', 'checklistSections', 'checkedItemIds'},
+  'transferItems': {'checklistSections', 'checkedItemIds'},
+  'undoTransfer': {'checklistSections', 'checkedItemIds'},
   'createGroup': {'groups'},
   'renameGroup': {'groups', 'checklistSections'},
   'setGroupCollapsed': {'groups'},

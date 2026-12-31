@@ -9,9 +9,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class ChecklistView extends StatefulWidget {
-  const ChecklistView({super.key, required this.checklistId, this.onEdit});
+  const ChecklistView({
+    super.key,
+    required this.checklistId,
+    required this.selection,
+    this.onEdit,
+  });
 
   final int checklistId;
+
+  /// The ids of the selected items, or null when not selecting. A long press
+  /// on one of the list's own items starts selecting.
+  final ValueNotifier<Set<int>?> selection;
 
   /// Offered when there are no items to show.
   final VoidCallback? onEdit;
@@ -69,6 +78,7 @@ class _ChecklistViewState extends State<ChecklistView> {
     _checked = _checkedCache[id];
     _rows = _buildRows();
     checkedItems.addListener(_rebuildRows);
+    widget.selection.addListener(_showSelection);
     _scrollController = ScrollController(initialScrollOffset: _offsets[id] ?? 0)
       ..addListener(_rememberOffset);
     _subscriptions.add(
@@ -77,6 +87,7 @@ class _ChecklistViewState extends State<ChecklistView> {
         if (listEquals(sections, _sections)) return;
         _sectionsCache[id] = sections;
         if (!mounted) return;
+        _pruneSelection(sections);
         setState(() {
           _sections = sections;
           _rows = _buildRows();
@@ -99,6 +110,53 @@ class _ChecklistViewState extends State<ChecklistView> {
 
   void _rebuildRows() {
     setState(() => _rows = _buildRows());
+  }
+
+  void _showSelection() => setState(() {});
+
+  /// Unselects items that have left the list, say by being deleted elsewhere.
+  void _pruneSelection(List<ChecklistSection> sections) {
+    final selected = widget.selection.value;
+    if (selected == null) return;
+    final own = {
+      for (final section in sections)
+        if (section.source.id == widget.checklistId)
+          for (final item in section.items) item.id,
+    };
+    final kept = selected.intersection(own);
+    if (kept.length == selected.length) return;
+    widget.selection.value = kept.isEmpty ? null : kept;
+  }
+
+  void _toggleSelected(int itemId) {
+    final selected = widget.selection.value ?? const <int>{};
+    widget.selection.value = selected.contains(itemId)
+        ? selected.difference({itemId})
+        : {...selected, itemId};
+  }
+
+  /// A row while selecting. Inherited items can't be picked: they are another
+  /// list's to move.
+  Widget _selectableRow(ChecklistItem item, Set<int> selected) {
+    final own = item.checklistId == widget.checklistId;
+    final isSelected = selected.contains(item.id);
+    return Semantics(
+      key: ValueKey(item.id),
+      checked: own ? isSelected : null,
+      child: ListTile(
+        enabled: own,
+        selected: isSelected,
+        // As wide as a checkbox, so the titles don't shift.
+        leading: SizedBox(
+          width: 40,
+          child: own
+              ? Icon(isSelected ? Icons.check_circle : Icons.circle_outlined)
+              : null,
+        ),
+        title: Text(item.title),
+        onTap: own ? () => _toggleSelected(item.id) : null,
+      ),
+    );
   }
 
   /// The box changes right away; if saving fails, the store puts it back.
@@ -202,6 +260,7 @@ class _ChecklistViewState extends State<ChecklistView> {
   @override
   void dispose() {
     checkedItems.removeListener(_rebuildRows);
+    widget.selection.removeListener(_showSelection);
     for (final subscription in _subscriptions) {
       subscription.cancel();
     }
@@ -282,12 +341,21 @@ class _ChecklistViewState extends State<ChecklistView> {
               ),
             );
           case _ItemRow(:final item):
-            return CheckboxListTile(
+            if (widget.selection.value case final selected?) {
+              return _selectableRow(item, selected);
+            }
+            return GestureDetector(
               key: ValueKey(item.id),
-              title: Text(item.title),
-              value: checked.contains(item.id),
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (value) => _setChecked(item, value!),
+              onLongPress: item.checklistId == widget.checklistId
+                  ? () => _toggleSelected(item.id)
+                  : null,
+              child: CheckboxListTile(
+                key: ValueKey(item.id),
+                title: Text(item.title),
+                value: checked.contains(item.id),
+                controlAffinity: ListTileControlAffinity.leading,
+                onChanged: (value) => _setChecked(item, value!),
+              ),
             );
         }
       },
