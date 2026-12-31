@@ -24,9 +24,10 @@ class _DraftItem {
 typedef _Snapshot = ({
   List<_DraftItem> items,
 
-  /// The insert field open then, if any, and the key of the item it was before.
+  /// The insert field open then, if any, and where it was.
   int? opening,
-  Key? insertBefore,
+  Key? insertRow,
+  bool insertBelow,
 });
 
 /// An item title that edits in place. It shows plain text until tapped, since
@@ -233,10 +234,14 @@ class _EditChecklistState extends State<EditChecklist> {
   /// Whether a field for typing an item into the list is open.
   bool _inserting = false;
 
-  /// The key of the item that field sits before, or null when it's after the
-  /// last one, which happens when the items below it are removed. A key rather
-  /// than an index, so the field stays put as other rows come and go.
-  Key? _insertBefore;
+  /// The key of the row that field is tied to: the one it was opened from, so
+  /// it goes where that row goes. Null when it's at the end of the list with no
+  /// row to tie to, which happens when rows are removed. A key rather than an
+  /// index, so the field stays put as other rows come and go.
+  Key? _insertRow;
+
+  /// Whether the field is below [_insertRow] rather than above it.
+  bool _insertBelow = false;
 
   final TextEditingController _insertController = TextEditingController();
 
@@ -325,7 +330,8 @@ class _EditChecklistState extends State<EditChecklist> {
         ..addAll(restored.items);
       // The same field goes back to where it was, say above a restored item.
       if (_inserting && restored.opening == _insertOpening) {
-        _insertBefore = restored.insertBefore;
+        _insertRow = restored.insertRow;
+        _insertBelow = restored.insertBelow;
       } else {
         _keepInsertPlace(before.items);
       }
@@ -335,20 +341,37 @@ class _EditChecklistState extends State<EditChecklist> {
   _Snapshot _snapshot() => (
     items: List.of(_items),
     opening: _inserting ? _insertOpening : null,
-    insertBefore: _insertBefore,
+    insertRow: _insertRow,
+    insertBelow: _insertBelow,
   );
 
   /// After the draft changed from [before], keeps the insert field at the same
-  /// place: if the item below it is gone, moves it to the next one that's left.
+  /// place if its row is gone: a field below that row moves below the one above,
+  /// and a field above it moves above the one below.
   void _keepInsertPlace(List<_DraftItem> before) {
-    if (_insertBefore == null) return;
+    final row = _insertRow;
+    if (row == null) return;
     final kept = {for (final item in _items) item.key};
-    _insertBefore = before
-        .map((item) => item.key)
-        .skipWhile((key) => key != _insertBefore)
-        .where(kept.contains)
-        .firstOrNull;
+    if (kept.contains(row)) return;
+    final keys = [for (final item in before) item.key];
+    final at = keys.indexOf(row);
+    if (!_insertBelow) {
+      _insertRow = keys.skip(at + 1).where(kept.contains).firstOrNull;
+      return;
+    }
+    _insertRow = keys.take(at).where(kept.contains).lastOrNull;
+    if (_insertRow == null) {
+      // Nothing left above, so it's at the top of the list.
+      _insertBelow = false;
+      _insertRow = _items.firstOrNull?.key;
+    }
   }
+
+  /// The index an item typed into the insert field goes to.
+  int get _insertIndex => _insertRow == null
+      ? _items.length
+      : _items.indexWhere((item) => item.key == _insertRow) +
+            (_insertBelow ? 1 : 0);
 
   void _addItem(String text) {
     final title = text.trim();
@@ -373,36 +396,40 @@ class _EditChecklistState extends State<EditChecklist> {
     });
   }
 
-  /// Opens a field for typing an item before item [index]. After the last item
-  /// that's what the New Item field does, so use that. Text left in a field
-  /// opened elsewhere is added where it was typed.
-  void _startInsert(int index) {
+  /// Opens a field for typing an item above or [below] the row at [index].
+  /// Below the last row that's what the New Item field does, so use that. Text
+  /// left in a field opened elsewhere is added where it was typed.
+  void _startInsert(int index, {required bool below}) {
     // Looked up before adding that text, which shifts the indexes.
-    final before = index < _items.length ? _items[index].key : null;
-    final alreadyThere = _inserting && _insertBefore == before;
+    final row = _items[index].key;
+    final target = below ? index + 1 : index;
+    final alreadyThere = _inserting && _insertIndex == target;
+    final atEnd = target == _items.length;
     if (!alreadyThere) _commitInsert();
-    if (before == null && !alreadyThere) {
+    if (atEnd && !alreadyThere) {
       _focusNode.requestFocus();
       _scrollToEnd();
       return;
     }
     setState(() {
       _inserting = true;
-      _insertBefore = before;
+      _insertRow = row;
+      _insertBelow = below;
       _insertOpening++;
       _insertJustOpened = true;
     });
   }
 
-  /// Adds the text in the insert field, if any, to the draft where the field is.
-  void _addInsertedItem() {
+  /// Adds the text in the insert field, if any, to the draft where the field is,
+  /// and returns the new item.
+  _DraftItem? _addInsertedItem() {
     final title = _insertController.text.trim();
-    if (title.isEmpty) return;
-    final index = _insertBefore == null
-        ? _items.length
-        : _items.indexWhere((item) => item.key == _insertBefore);
-    _edit(() => _items.insert(index, _DraftItem(title)));
+    if (title.isEmpty) return null;
+    final item = _DraftItem(title);
+    final index = _insertIndex;
+    _edit(() => _items.insert(index, item));
     _insertController.clear();
+    return item;
   }
 
   void _commitInsert() {
@@ -415,7 +442,8 @@ class _EditChecklistState extends State<EditChecklist> {
     _insertController.clear();
     setState(() {
       _inserting = false;
-      _insertBefore = null;
+      _insertRow = null;
+      _insertBelow = false;
     });
   }
 
@@ -426,12 +454,18 @@ class _EditChecklistState extends State<EditChecklist> {
       _closeInsert();
       return;
     }
-    _addInsertedItem();
-    if (_insertBefore == null) {
+    final item = _addInsertedItem()!;
+    if (_insertRow == null) {
       // At the end, the New Item field carries on.
       _closeInsert();
       _focusNode.requestFocus();
       _scrollToEnd();
+    } else if (_insertBelow) {
+      // The field follows the new item, so the next one goes after it.
+      setState(() {
+        _insertRow = item.key;
+        _insertJustOpened = true;
+      });
     }
   }
 
@@ -524,12 +558,18 @@ class _EditChecklistState extends State<EditChecklist> {
     onFocusLost: _onInsertFocusLost,
   );
 
+  /// The insert field if it goes on this side of the row [key].
+  Widget _insertSlot(Key key, {required bool below}) =>
+      _inserting && _insertRow == key && _insertBelow == below
+      ? _insertField()
+      : const SizedBox.shrink();
+
   Widget _rowMenu(int index) {
     return PopupMenuButton<_RowAction>(
       tooltip: 'Item options',
       onSelected: (action) => switch (action) {
-        _RowAction.insertAbove => _startInsert(index),
-        _RowAction.insertBelow => _startInsert(index + 1),
+        _RowAction.insertAbove => _startInsert(index, below: false),
+        _RowAction.insertBelow => _startInsert(index, below: true),
         _RowAction.delete => _edit(() => _items.removeAt(index)),
       },
       itemBuilder: (context) => const [
@@ -628,16 +668,13 @@ class _EditChecklistState extends State<EditChecklist> {
       buildDefaultDragHandles: false,
       itemCount: _items.length,
       onReorderItem: _reorder,
-      // Each row carries the field for inserting before it; after the last row
-      // it's the footer.
-      footer: _inserting && _insertBefore == null ? _insertField() : null,
+      // Each row carries the field for inserting above or below it. With no row
+      // to carry it, it's the footer.
+      footer: _inserting && _insertRow == null ? _insertField() : null,
       itemBuilder: (context, index) => Column(
         key: _items[index].key,
         children: [
-          if (_inserting && _insertBefore == _items[index].key)
-            _insertField()
-          else
-            const SizedBox.shrink(),
+          _insertSlot(_items[index].key, below: false),
           ListTile(
             leading: ReorderableDragStartListener(
               index: index,
@@ -650,6 +687,7 @@ class _EditChecklistState extends State<EditChecklist> {
             ),
             trailing: _rowMenu(index),
           ),
+          _insertSlot(_items[index].key, below: true),
         ],
       ),
     );

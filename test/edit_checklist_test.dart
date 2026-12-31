@@ -210,6 +210,63 @@ void main() {
       expect((await save(tester))!.last, 'Mallet');
     });
 
+    /// Moves a row as dragging its handle would.
+    Future<void> move(WidgetTester tester, int from, int to) async {
+      tester
+          .widget<ReorderableListView>(find.byType(ReorderableListView))
+          .onReorderItem!(from, to);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (action, row, moved, to, expected) in [
+      ('Insert below', 0, 0, 2, ['Stove', 'Lamp', 'Tent', 'Pegs']),
+      ('Insert below', 0, 1, 2, ['Tent', 'Pegs', 'Lamp', 'Stove']),
+      ('Insert above', 1, 1, 0, ['Pegs', 'Stove', 'Tent', 'Lamp']),
+      ('Insert above', 1, 0, 2, ['Pegs', 'Stove', 'Lamp', 'Tent']),
+    ]) {
+      testWidgets('$action row $row follows it when row $moved moves', (
+        tester,
+      ) async {
+        await start(tester, ['Tent', 'Stove', 'Lamp']);
+        await choose(tester, row, action);
+        await typeOnly(tester, 'Pegs');
+        await move(tester, moved, to);
+        expect(await save(tester), expected);
+      });
+    }
+
+    testWidgets('below a deleted row moves below the one above', (
+      tester,
+    ) async {
+      await start(tester, ['Tent', 'Stove', 'Lamp']);
+      await choose(tester, 1, 'Insert below');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 1, 'Delete');
+      await move(tester, 0, 1);
+      expect(await save(tester), ['Lamp', 'Tent', 'Pegs']);
+    });
+
+    testWidgets('below the only row above stays at the top', (tester) async {
+      await start(tester);
+      await choose(tester, 0, 'Insert below');
+      await typeOnly(tester, 'Pegs');
+      await choose(tester, 0, 'Delete');
+      expect(await save(tester), ['Pegs', 'Stove']);
+    });
+
+    testWidgets('keeps its place through a run below a row and undo', (
+      tester,
+    ) async {
+      await start(tester, ['Tent', 'Stove', 'Lamp']);
+      await choose(tester, 0, 'Insert below');
+      await type(tester, 'Pegs');
+      await type(tester, 'Mallet');
+      await typeOnly(tester, 'Rope');
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(await save(tester), ['Tent', 'Pegs', 'Rope', 'Stove', 'Lamp']);
+    });
+
     testWidgets('asks before being discarded', (tester) async {
       await start(tester);
       await choose(tester, 1, 'Insert above');
