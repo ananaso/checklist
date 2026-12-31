@@ -22,15 +22,19 @@ Checklist _checklist(int id) => Checklist(
 class _Store implements ChecklistStore {
   _Store(this.parents);
 
-  final List<int> parents;
+  /// What "Ride" inherits from; another device can change it.
+  List<int> parents;
   List<int>? saved;
 
   /// What "Outdoor cycling" inherits from; another device can change it.
   var outdoorParents = [2];
 
+  /// The lists that exist; another device can delete some.
+  Iterable<int> ids = _titles.keys;
+
   @override
   Stream<List<Checklist>> watchChecklists() =>
-      Stream.value([for (final id in _titles.keys) _checklist(id)]);
+      Stream.value([for (final id in ids) _checklist(id)]);
 
   @override
   Stream<List<ChecklistGroup>> watchGroups() => Stream.value([]);
@@ -158,7 +162,89 @@ void main() {
     final store = await open(tester, [2, 3]);
     store.outdoorParents = [];
     await tap(tester, 'Save');
-    expect(store.saved, [2, 3]);
+    expect(store.saved, isNull);
+    expect(store.parents, [2, 3]);
+  });
+
+  testWidgets('saving without changes saves nothing', (tester) async {
+    final store = await open(tester, [2]);
+    // Another device splits "Ride", which links it to a new list.
+    store.parents = [2, 5];
+    await tap(tester, 'Save');
+    expect(store.saved, isNull);
+  });
+
+  testWidgets('saving a change keeps links added elsewhere', (tester) async {
+    final store = await open(tester, [2]);
+    store.parents = [2, 5];
+    await tap(tester, 'Lights');
+    await tap(tester, 'Save');
+    expect(store.saved, unorderedEquals([2, 4, 5]));
+  });
+
+  testWidgets('an added list deleted elsewhere is left out', (tester) async {
+    final store = await open(tester, []);
+    await tap(tester, 'Base cycling');
+    await tap(tester, 'Lights');
+    store.ids = [1, 2, 3];
+    await tap(tester, 'Save');
+    expect(store.saved, [2]);
+  });
+
+  group('mergeParents', () {
+    List<int> merge(
+      List<int> before,
+      List<int> after,
+      List<int> current, [
+      Map<int, List<int>> links = const {},
+    ]) => mergeParents(
+      1,
+      before: before,
+      after: after,
+      links: {...links, 1: current},
+    );
+
+    test('gives the choice if nothing changed elsewhere', () {
+      expect(merge([2, 3], [4, 3, 2], [2, 3]), [4, 3, 2]);
+      expect(merge([2, 3], [2, 4, 3], [2, 3]), [2, 4, 3]);
+      expect(merge([2, 3], [], [2, 3]), isEmpty);
+    });
+
+    test('gives the current links if the user changed nothing', () {
+      expect(merge([2, 3], [2, 3], [5, 3]), [5, 3]);
+      expect(merge([2, 3], [2, 3], [3, 2]), [3, 2]);
+      expect(merge([2, 3], [2, 3], []), isEmpty);
+    });
+
+    test('combines changes', () {
+      // Removed here, added there.
+      expect(merge([2, 3], [3], [2, 3, 5]), [3, 5]);
+      // Added here, removed there.
+      expect(merge([2, 3], [2, 3, 4], [2]), [2, 4]);
+      // Reordered here, added there.
+      expect(merge([2, 3], [3, 2], [2, 5, 3]), [3, 2, 5]);
+      // Added here, reordered there.
+      expect(merge([2, 3], [2, 3, 4], [3, 2]), [3, 4, 2]);
+      // Moved here, but removed there, where the others were reordered.
+      expect(merge([2, 3, 4], [4, 2, 3], [3, 2]), [3, 2]);
+      // Added in both.
+      expect(merge([2], [2, 4], [4, 2]), [4, 2]);
+    });
+
+    test('leaves out an added list that now inherits from this one', () {
+      expect(
+        merge(
+          [2],
+          [2, 4],
+          [2],
+          {
+            4: [3],
+            3: [1],
+          },
+        ),
+        [2],
+      );
+    });
   });
 
   testWidgets('saving drops no link the dialog did not mention', (

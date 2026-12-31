@@ -84,10 +84,10 @@ Future<bool> deleteChecklistWithConfirmation(
   return true;
 }
 
-/// Lets the user choose which lists [checklist] inherits from, and saves the
-/// choice. Lists that inherit from [checklist] aren't offered, which keeps
-/// inheritance free of cycles, and lists another choice already brings in can't
-/// be added.
+/// Lets the user choose which lists [checklist] inherits from, and saves what
+/// they changed, keeping changes made elsewhere in the meantime. Lists that
+/// inherit from [checklist] aren't offered, which keeps inheritance free of
+/// cycles, and lists another choice already brings in can't be added.
 Future<void> editChecklistParents(
   BuildContext context,
   ChecklistStore database,
@@ -99,23 +99,34 @@ Future<void> editChecklistParents(
   final groups = await database.watchGroups().first;
   if (!context.mounted) return;
 
+  final initial = links[checklist.id] ?? const <int>[];
   final choice = await _pickParents(
     context,
     candidates: [
       for (final c in all)
         if (c.id != checklist.id && !descendants.contains(c.id)) c,
     ],
-    initial: links[checklist.id] ?? const [],
+    initial: initial,
     links: links,
     groups: groups,
     groupId: checklist.groupId,
     confirmLabel: 'Save',
   );
   if (choice == null) return;
-  await database.setChecklistParents(
+  final latest = await database.getParentLinks();
+  final existing = {
+    for (final c in await database.watchChecklists().first) c.id,
+  };
+  final merged = mergeParents(
     checklist.id,
-    await _parentsToSave(database, choice),
+    before: initial,
+    // A list deleted since the dialog opened can't be linked.
+    after: choice.order.where(existing.contains).toList(),
+    links: latest,
   );
+  final parents = _withoutRedundant(merged, choice.redundant, latest);
+  if (listEquals(parents, latest[checklist.id] ?? const <int>[])) return;
+  await database.setChecklistParents(checklist.id, parents);
 }
 
 /// Shows the parent picker for a list in group [groupId]. Resolves to null if
@@ -154,20 +165,19 @@ Future<_ParentChoice?> _pickParents(
   );
 }
 
-/// The parents in [choice] that are to be linked, without the ones the picker
-/// said would be dropped.
-Future<List<int>> _parentsToSave(
-  ChecklistStore database,
-  _ParentChoice choice,
-) async {
-  final parents = choice.order;
-  if (choice.redundant.isEmpty) return parents;
-  // The links may have changed elsewhere since the picker opened, and dropping
-  // a link that is now needed would lose items and their checks.
-  final stillIncluded = includedVia(parents, await database.getParentLinks());
+/// [parents] without the ones in [redundant], which the picker said would be
+/// dropped. [links] are the latest ones: they may have changed elsewhere since
+/// the picker opened, and dropping a link that is now needed would lose items
+/// and their checks.
+List<int> _withoutRedundant(
+  List<int> parents,
+  Set<int> redundant,
+  Map<int, List<int>> links,
+) {
+  final stillIncluded = includedVia(parents, links);
   return [
     for (final id in parents)
-      if (!choice.redundant.contains(id) || !stillIncluded.containsKey(id)) id,
+      if (!redundant.contains(id) || !stillIncluded.containsKey(id)) id,
   ];
 }
 
@@ -532,7 +542,13 @@ Future<({Checklist checklist, bool inherits})?> createChecklistWithDialog(
   final parentChoice = choice.parents;
   final parents = parentChoice == null
       ? const <int>[]
-      : await _parentsToSave(database, parentChoice);
+      : parentChoice.redundant.isEmpty
+      ? parentChoice.order
+      : _withoutRedundant(
+          parentChoice.order,
+          parentChoice.redundant,
+          await database.getParentLinks(),
+        );
   final checklist = await database.createChecklist(
     choice.title,
     groupId: choice.group.id,
