@@ -347,8 +347,12 @@ void main() {
 
     await tester.tap(find.byTooltip('Edit Toiletries'));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Toiletries'), findsOneWidget);
-    expect(find.textContaining('every list that inherits'), findsOneWidget);
+    expect(
+      find.text(
+        'Changes to Toiletries show in every list that inherits from it.',
+      ),
+      findsOneWidget,
+    );
     await tester.enterText(find.byType(TextField), 'Razor');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();

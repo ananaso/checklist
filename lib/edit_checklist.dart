@@ -204,13 +204,13 @@ class _InsertFieldState extends State<_InsertField> {
 }
 
 class EditChecklist extends StatefulWidget {
-  const EditChecklist({super.key, required this.checklistId, this.sourceTitle});
+  const EditChecklist({super.key, required this.checklistId, this.sourceLabel});
 
   final int checklistId;
 
   /// Set when opened from a list that inherits this one: the screen then
-  /// names it, and says that changes reach other lists too.
-  final String? sourceTitle;
+  /// names this list, and says that changes reach other lists too.
+  final String? sourceLabel;
 
   @override
   State<EditChecklist> createState() => _EditChecklistState();
@@ -309,7 +309,7 @@ class _EditChecklistState extends State<EditChecklist> {
 
   /// Opens [source] for editing on top of this screen, which keeps its draft,
   /// then shows what became of the inherited items.
-  Future<void> _editSource(Checklist source) async {
+  Future<void> _editSource(ChecklistSection section) async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -318,8 +318,10 @@ class _EditChecklistState extends State<EditChecklist> {
     await navigator.push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (context) =>
-            EditChecklist(checklistId: source.id, sourceTitle: source.title),
+        builder: (context) => EditChecklist(
+          checklistId: section.source.id,
+          sourceLabel: section.label,
+        ),
       ),
     );
     if (!mounted) return;
@@ -632,10 +634,7 @@ class _EditChecklistState extends State<EditChecklist> {
       onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(switch (widget.sourceTitle) {
-            final title? => 'Edit $title',
-            null => 'Edit list',
-          }),
+          title: const Text('Edit list'),
           actions: [
             IconButton(
               icon: const Icon(Icons.undo),
@@ -672,11 +671,12 @@ class _EditChecklistState extends State<EditChecklist> {
     );
     return Column(
       children: [
-        if (widget.sourceTitle != null)
+        if (widget.sourceLabel case final label?)
           Padding(
             padding: textSides + const EdgeInsets.only(top: 16),
+            // The name goes here rather than in the title, which cuts it off.
             child: Text(
-              'Changes here show in every list that inherits from this one.',
+              'Changes to $label show in every list that inherits from it.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
@@ -711,7 +711,7 @@ class _EditChecklistState extends State<EditChecklist> {
               _expanded.add(section.source.id);
             }
           }),
-          onEdit: () => _editSource(section.source),
+          onEdit: () => _editSource(section),
         ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
