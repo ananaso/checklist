@@ -32,6 +32,49 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
     listen: false,
   ).watchCheckedItemIds(widget.checklist.id);
 
+  /// The ids of the items selected to move or copy, or null when not
+  /// selecting.
+  final ValueNotifier<Set<int>?> _selection = ValueNotifier(null);
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
+  Future<void> _transfer({required bool copy}) async {
+    final database = Provider.of<ChecklistStore>(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final selected = _selection.value;
+    if (selected == null || selected.isEmpty) return;
+    final done = await transferItemsWithDialog(
+      context,
+      database,
+      widget.checklist,
+      selected,
+      copy: copy,
+    );
+    if (done == null) return;
+    if (mounted) _selection.value = null;
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            done.message,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          // Snackbars with an action otherwise stay until dismissed.
+          persist: false,
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => database.undoTransfer(done.transfer),
+          ),
+        ),
+      );
+  }
+
   Future<void> _rename() async {
     final database = Provider.of<ChecklistStore>(context, listen: false);
     final checklist = widget.checklist;
@@ -110,44 +153,93 @@ class _ChecklistScreenState extends State<ChecklistScreen> {
     );
   }
 
+  AppBar _selectionBar(Set<int> selected) {
+    return AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.close),
+        tooltip: 'Stop selecting',
+        onPressed: () => _selection.value = null,
+      ),
+      title: Text('${selected.length} selected'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.copy),
+          tooltip: 'Copy to list',
+          onPressed: selected.isEmpty ? null : () => _transfer(copy: true),
+        ),
+        IconButton(
+          icon: const Icon(Icons.drive_file_move_outline),
+          tooltip: 'Move to list',
+          onPressed: selected.isEmpty ? null : () => _transfer(copy: false),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.checklist.title),
-        actions: [
-          StreamBuilder(
-            stream: _checked,
-            builder: (context, snapshot) => IconButton(
-              icon: const Icon(Icons.restart_alt),
-              tooltip: 'Uncheck all',
-              onPressed: snapshot.data?.isNotEmpty == true ? _uncheckAll : null,
-            ),
+    final body = ChecklistView(
+      checklistId: widget.checklist.id,
+      selection: _selection,
+      onEdit: _edit,
+    );
+    // Above both app bars: the stream can be listened to only once.
+    return StreamBuilder(
+      stream: _checked,
+      builder: (context, checked) => ValueListenableBuilder(
+        valueListenable: _selection,
+        // Back ends selecting before it leaves the list.
+        builder: (context, selected, _) => PopScope(
+          canPop: selected == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _selection.value = null;
+          },
+          child: Scaffold(
+            appBar: selected == null
+                ? _bar(canUncheck: checked.data?.isNotEmpty == true)
+                : _selectionBar(selected),
+            body: body,
           ),
-          IconButton(
-            icon: const Icon(Icons.edit),
-            tooltip: 'Edit list',
-            onPressed: _edit,
-          ),
-          PopupMenuButton<void>(
-            tooltip: 'More',
-            itemBuilder: (context) => [
-              PopupMenuItem(onTap: _rename, child: const Text('Rename')),
-              PopupMenuItem(
-                onTap: _editParents,
-                child: const Text('Inherits from'),
-              ),
-              PopupMenuItem(onTap: _split, child: const Text('Split')),
-              PopupMenuItem(
-                onTap: () => showCheckedItemsDialog(context),
-                child: const Text('Checked items'),
-              ),
-              PopupMenuItem(onTap: _delete, child: const Text('Delete')),
-            ],
-          ),
-        ],
+        ),
       ),
-      body: ChecklistView(checklistId: widget.checklist.id, onEdit: _edit),
+    );
+  }
+
+  AppBar _bar({required bool canUncheck}) {
+    return AppBar(
+      title: Text(widget.checklist.title),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.restart_alt),
+          tooltip: 'Uncheck all',
+          onPressed: canUncheck ? _uncheckAll : null,
+        ),
+        IconButton(
+          icon: const Icon(Icons.edit),
+          tooltip: 'Edit list',
+          onPressed: _edit,
+        ),
+        PopupMenuButton<void>(
+          tooltip: 'More',
+          itemBuilder: (context) => [
+            PopupMenuItem(onTap: _rename, child: const Text('Rename')),
+            PopupMenuItem(
+              onTap: _editParents,
+              child: const Text('Inherits from'),
+            ),
+            PopupMenuItem(onTap: _split, child: const Text('Split')),
+            PopupMenuItem(
+              onTap: () => _selection.value = {},
+              child: const Text('Select items'),
+            ),
+            PopupMenuItem(
+              onTap: () => showCheckedItemsDialog(context),
+              child: const Text('Checked items'),
+            ),
+            PopupMenuItem(onTap: _delete, child: const Text('Delete')),
+          ],
+        ),
+      ],
     );
   }
 }

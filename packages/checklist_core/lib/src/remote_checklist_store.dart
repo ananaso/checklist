@@ -570,6 +570,26 @@ class RemoteChecklistStore implements ChecklistStore {
   );
 
   @override
+  Future<ItemTransfer> transferItems(
+    int fromId,
+    int toId,
+    Set<int> itemIds, {
+    required bool copy,
+  }) async => ItemTransfer.fromJson(
+    await _call('transferItems', {
+          'fromId': fromId,
+          'toId': toId,
+          'itemIds': itemIds.toList(),
+          'copy': copy,
+        })
+        as Map<String, dynamic>,
+  );
+
+  @override
+  Future<void> undoTransfer(ItemTransfer transfer) =>
+      _call('undoTransfer', {'transfer': transfer.toJson()});
+
+  @override
   Stream<List<ChecklistGroup>> watchGroups() => _watch(
     'groups',
     const {},

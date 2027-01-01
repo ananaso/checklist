@@ -711,6 +711,132 @@ class _NewChecklistDialogState extends State<_NewChecklistDialog> {
   }
 }
 
+/// Lets the user pick the list to move or, with [copy], copy [itemIds] of
+/// [checklist] to, warns before a move that takes them off [checklist], and
+/// does it. Resolves to what was done, or null if cancelled.
+Future<({ItemTransfer transfer, String message})?> transferItemsWithDialog(
+  BuildContext context,
+  ChecklistStore database,
+  Checklist checklist,
+  Set<int> itemIds, {
+  required bool copy,
+}) async {
+  final all = await database.watchChecklists().first;
+  final links = await database.getParentLinks();
+  final groups = await database.watchGroups().first;
+  if (!context.mounted) return null;
+
+  final groupTitles = {for (final g in groups) g.id: g.title};
+  final inherited = inheritedIds(links[checklist.id] ?? const [], links);
+  // Lists in the same group are the likeliest picks, so they come first.
+  bool near(Checklist c) =>
+      checklist.groupId != null && c.groupId == checklist.groupId;
+  final others = [
+    for (final c in all)
+      if (c.id != checklist.id && near(c)) c,
+    for (final c in all)
+      if (c.id != checklist.id && !near(c)) c,
+  ];
+  final target = await showDialog<Checklist>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(copy ? 'Copy to' : 'Move to'),
+      content: others.isEmpty
+          ? const Text('There are no other checklists.')
+          : SizedBox(
+              width: double.maxFinite,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final c in others)
+                    ListTile(
+                      title: Text(c.title),
+                      subtitle: switch ([
+                        ?groupTitles[c.groupId],
+                        if (inherited.contains(c.id))
+                          copy
+                              ? 'Copies will show twice here'
+                              : 'Items still show here',
+                      ]) {
+                        [] => null,
+                        final lines => Text(lines.join('\n')),
+                      },
+                      onTap: () => Navigator.of(context).pop(c),
+                    ),
+                ],
+              ),
+            ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
+  );
+  if (target == null || !context.mounted) return null;
+
+  if (!copy && !inherited.contains(target.id)) {
+    // Lists below show these items through this one, and keep them only if
+    // they inherit from the new list too.
+    final losing = [
+      for (final c in all)
+        if (c.id != target.id &&
+            inheritedIds(
+              links[c.id] ?? const [],
+              links,
+            ).contains(checklist.id) &&
+            !inheritedIds(links[c.id] ?? const [], links).contains(target.id))
+          '"${c.title}"',
+    ];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Move to "${target.title}"?'),
+        content: Text(
+          '"${checklist.title}" doesn\'t inherit from "${target.title}", so '
+          '${itemIds.length == 1 ? 'the item' : 'the items'} will no longer '
+          'show here.'
+          '${losing.isEmpty ? '' : '\n\nAlso no longer shown in '
+                    '${losing.join(', ')}.'}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Move'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return null;
+  }
+
+  final items = await database.getChecklistItems(checklist.id);
+  final transfer = await database.transferItems(
+    checklist.id,
+    target.id,
+    itemIds,
+    copy: copy,
+  );
+  // The selected items may all have been deleted elsewhere meanwhile.
+  final chosen = [
+    for (final item in items)
+      if (itemIds.contains(item.id)) item,
+  ];
+  if (transfer.items.isEmpty || chosen.isEmpty) return null;
+  final what = transfer.items.length == 1
+      ? '"${chosen.first.title}"'
+      : '${transfer.items.length} items';
+  return (
+    transfer: transfer,
+    message: '${copy ? 'Copied' : 'Moved'} $what to "${target.title}"',
+  );
+}
+
 typedef _SplitChoice = ({
   SplitDirection direction,
   String title,

@@ -39,6 +39,62 @@ class ChecklistSection {
 /// goes on.
 enum SplitDirection { parent, child }
 
+/// What [AppDatabase.transferItems] did, with all that
+/// [AppDatabase.undoTransfer] needs to take it back.
+class ItemTransfer {
+  const ItemTransfer({
+    required this.fromId,
+    required this.toId,
+    required this.copy,
+    required this.items,
+    this.checks = const [],
+  });
+
+  factory ItemTransfer.fromJson(Map<String, dynamic> json) => ItemTransfer(
+    fromId: json['fromId'] as int,
+    toId: json['toId'] as int,
+    copy: json['copy'] as bool,
+    items: [
+      for (final item in json['items'] as List)
+        (
+          id: (item as Map<String, dynamic>)['id'] as int,
+          index: item['index'] as int,
+        ),
+    ],
+    checks: [
+      for (final check in json['checks'] as List)
+        (
+          checklistId: (check as Map<String, dynamic>)['checklistId'] as int,
+          itemId: check['itemId'] as int,
+        ),
+    ],
+  );
+
+  final int fromId;
+  final int toId;
+  final bool copy;
+
+  /// The items now in [toId] that weren't: the moved ones, or the new copies.
+  /// [index] is where each was, or for a copy its original, in [fromId].
+  final List<({int id, int index})> items;
+
+  /// The checks a move cleared, from lists that no longer show the item.
+  final List<({int checklistId, int itemId})> checks;
+
+  Map<String, Object> toJson() => {
+    'fromId': fromId,
+    'toId': toId,
+    'copy': copy,
+    'items': [
+      for (final item in items) {'id': item.id, 'index': item.index},
+    ],
+    'checks': [
+      for (final check in checks)
+        {'checklistId': check.checklistId, 'itemId': check.itemId},
+    ],
+  };
+}
+
 @DriftDatabase(
   tables: [
     ChecklistGroups,
@@ -184,6 +240,8 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
         final parentIds = await getChecklistParentIds(id);
         for (final child in await getChildren(id)) {
           final existing = await getChecklistItems(child.id);
+          // Items moved out leave gaps, so counting the rest won't do.
+          final end = existing.isEmpty ? 0 : existing.last.position + 1;
           // The child and everything below it saw these items through it.
           final viewers = [child.id, ...await getDescendantIds(child.id)];
           final checkedIds = {
@@ -195,7 +253,7 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
               ChecklistItemsCompanion.insert(
                 checklistId: child.id,
                 title: item.title,
-                position: existing.length + i,
+                position: end + i,
               ),
             );
             // Keep their progress on items they showed before the copy.
@@ -293,6 +351,136 @@ class AppDatabase extends _$AppDatabase implements ChecklistStore {
           await _pruneChecks([id]);
       }
       return created;
+    });
+  }
+
+  /// Moves or, with [copy], copies the items [itemIds] of checklist [fromId]
+  /// to the end of [toId]'s own items, in the order they were in. Ids that
+  /// aren't [fromId]'s own items are ignored.
+  ///
+  /// Moved items keep their ids, so their checks survive wherever they are
+  /// still shown, such as in [fromId] if it inherits from [toId]. Copies are
+  /// new, unchecked items.
+  @override
+  Future<ItemTransfer> transferItems(
+    int fromId,
+    int toId,
+    Set<int> itemIds, {
+    required bool copy,
+  }) {
+    return transaction(() async {
+      if (fromId == toId) {
+        throw ArgumentError.value(toId, 'toId', 'is the list moved from');
+      }
+      final source = await getChecklistItems(fromId);
+      final target = await getChecklistItems(toId);
+      var position = target.isEmpty ? 0 : target.last.position + 1;
+      final moved = <({int id, int index})>[];
+      for (final (index, item) in source.indexed) {
+        if (!itemIds.contains(item.id)) continue;
+        if (copy) {
+          final created = await into(checklistItems).insertReturning(
+            ChecklistItemsCompanion.insert(
+              checklistId: toId,
+              title: item.title,
+              position: position++,
+            ),
+          );
+          moved.add((id: created.id, index: index));
+        } else {
+          await (update(
+            checklistItems,
+          )..where((ci) => ci.id.equals(item.id))).write(
+            ChecklistItemsCompanion(
+              checklistId: Value(toId),
+              position: Value(position++),
+            ),
+          );
+          moved.add((id: item.id, index: index));
+        }
+      }
+      if (copy) {
+        return ItemTransfer(
+          fromId: fromId,
+          toId: toId,
+          copy: true,
+          items: moved,
+        );
+      }
+
+      final ids = [for (final item in moved) item.id];
+      Future<Set<({int checklistId, int itemId})>> checksOnMoved() async => {
+        for (final row in await (select(
+          checklistChecks,
+        )..where((c) => c.itemId.isIn(ids))).get())
+          (checklistId: row.checklistId, itemId: row.itemId),
+      };
+      final before = await checksOnMoved();
+      // Only lists showing [fromId]'s items can have lost any.
+      await _pruneChecks([fromId, ...await getDescendantIds(fromId)]);
+      return ItemTransfer(
+        fromId: fromId,
+        toId: toId,
+        copy: false,
+        items: moved,
+        checks: [...before.difference(await checksOnMoved())],
+      );
+    });
+  }
+
+  /// Takes back a [transferItems]: deletes the copies, or moves the items back
+  /// to where they were and restores the checks the move cleared. Items that
+  /// have since left the list they went to are left alone, and nothing moves
+  /// back to a list since deleted.
+  @override
+  Future<void> undoTransfer(ItemTransfer transfer) {
+    return transaction(() async {
+      final ItemTransfer(:fromId, :toId) = transfer;
+      final there = {for (final i in await getChecklistItems(toId)) i.id: i};
+      final returning = [
+        for (final item in transfer.items)
+          if (there.containsKey(item.id)) item,
+      ]..sort((a, b) => a.index.compareTo(b.index));
+      final ids = [for (final item in returning) item.id];
+
+      if (transfer.copy) {
+        await (delete(checklistItems)..where((ci) => ci.id.isIn(ids))).go();
+        return;
+      }
+
+      final source = await (select(
+        checklists,
+      )..where((c) => c.id.equals(fromId))).getSingleOrNull();
+      if (source == null) return;
+      final order = [for (final i in await getChecklistItems(fromId)) i.id];
+      // Items that aren't coming back leave no gap to count.
+      var missing = 0;
+      for (final item in [
+        ...transfer.items,
+      ]..sort((a, b) => a.index.compareTo(b.index))) {
+        if (there.containsKey(item.id)) {
+          order.insert((item.index - missing).clamp(0, order.length), item.id);
+        } else {
+          missing++;
+        }
+      }
+      for (final (i, id) in order.indexed) {
+        await (update(checklistItems)..where((ci) => ci.id.equals(id))).write(
+          ChecklistItemsCompanion(
+            checklistId: Value(fromId),
+            position: Value(i),
+          ),
+        );
+      }
+      for (final check in transfer.checks) {
+        if (!ids.contains(check.itemId)) continue;
+        final shown = await _loadSections(check.checklistId);
+        if (shown.any((s) => s.items.any((i) => i.id == check.itemId))) {
+          await setItemChecked(check.checklistId, check.itemId, true);
+        }
+      }
+      // Drops checks made on these items where they are no longer shown.
+      await _pruneChecks([toId, ...await getDescendantIds(toId)]);
     });
   }
 

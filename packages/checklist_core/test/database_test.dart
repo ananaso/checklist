@@ -108,6 +108,7 @@ void main() {
       };
     }
 
+    late ItemTransfer transfer;
     final changes = <(String, Future<Object?> Function())>[
       ('createChecklist', () => db.createChecklist('New')),
       (
@@ -139,6 +140,13 @@ void main() {
           direction: SplitDirection.child,
         ),
       ),
+      (
+        'transferItems',
+        () async => transfer = await db.transferItems(base.id, child.id, {
+          (await db.getChecklistItems(base.id)).single.id,
+        }, copy: false),
+      ),
+      ('undoTransfer', () => db.undoTransfer(transfer)),
       ('deleteGroup', () => db.deleteGroup(group.id)),
       (
         'deleteChecklist',
@@ -625,6 +633,147 @@ void main() {
         await expectLater(db.importBackup(bad), throwsFormatException);
       }
       expect((await db.watchChecklists().first).map((c) => c.title), ['Keep']);
+    });
+  });
+
+  group('moving and copying items', () {
+    late Checklist base, ride, night, other;
+
+    /// "Night ride" inherits from "Ride", which inherits from "Base".
+    setUp(() async {
+      base = await list('Base', ['Bib']);
+      ride = await list('Ride', ['Helmet', 'Pump', 'Lights']);
+      night = await list('Night ride', []);
+      other = await list('Other', ['Map']);
+      await db.setChecklistParents(ride.id, [base.id]);
+      await db.setChecklistParents(night.id, [ride.id]);
+    });
+
+    Future<int> id(Checklist c, String title) async =>
+        (await db.getChecklistItems(
+          c.id,
+        )).singleWhere((i) => i.title == title).id;
+
+    Future<List<String>> own(Checklist c) async => [
+      for (final i in await db.getChecklistItems(c.id)) i.title,
+    ];
+
+    test('a move to an inherited list keeps the item and its checks', () async {
+      final helmet = await id(ride, 'Helmet');
+      await db.setItemChecked(ride.id, helmet, true);
+      await db.setItemChecked(night.id, helmet, true);
+
+      final transfer = await db.transferItems(ride.id, base.id, {
+        helmet,
+      }, copy: false);
+
+      expect(await own(base), ['Bib', 'Helmet']);
+      expect(await own(ride), ['Pump', 'Lights']);
+      expect(await db.getCheckedItemIds(ride.id), {helmet});
+      expect(await db.getCheckedItemIds(night.id), {helmet});
+      expect(transfer.checks, isEmpty);
+    });
+
+    test('a move elsewhere clears checks, and undo restores all', () async {
+      final helmet = await id(ride, 'Helmet');
+      final lights = await id(ride, 'Lights');
+      await db.setItemChecked(ride.id, helmet, true);
+      await db.setItemChecked(night.id, lights, true);
+
+      final transfer = await db.transferItems(ride.id, other.id, {
+        lights,
+        helmet,
+      }, copy: false);
+      expect(await own(other), ['Map', 'Helmet', 'Lights']);
+      expect(await own(ride), ['Pump']);
+      expect(await db.getCheckedItemIds(ride.id), isEmpty);
+      expect(await db.getCheckedItemIds(night.id), isEmpty);
+      // A check made there since is dropped with the item.
+      await db.setItemChecked(other.id, helmet, true);
+
+      await db.undoTransfer(ItemTransfer.fromJson(transfer.toJson()));
+
+      expect(await own(ride), ['Helmet', 'Pump', 'Lights']);
+      expect(await own(other), ['Map']);
+      expect(await db.getCheckedItemIds(ride.id), {helmet});
+      expect(await db.getCheckedItemIds(night.id), {lights});
+      // Back in "Ride", which "Other" doesn't show.
+      expect(await db.getCheckedItemIds(other.id), isEmpty);
+    });
+
+    test('a copy is new and unchecked, and undo deletes only it', () async {
+      final helmet = await id(ride, 'Helmet');
+      await db.setItemChecked(ride.id, helmet, true);
+
+      final transfer = await db.transferItems(ride.id, other.id, {
+        helmet,
+      }, copy: true);
+      expect(await own(ride), ['Helmet', 'Pump', 'Lights']);
+      expect(await own(other), ['Map', 'Helmet']);
+      expect(await id(other, 'Helmet'), isNot(helmet));
+      expect(await db.getCheckedItemIds(other.id), isEmpty);
+
+      await db.undoTransfer(transfer);
+      expect(await own(other), ['Map']);
+      expect(await db.getCheckedItemIds(ride.id), {helmet});
+    });
+
+    test('copied items follow those left after a move', () async {
+      await db.transferItems(ride.id, other.id, {
+        await id(ride, 'Helmet'),
+        await id(ride, 'Pump'),
+      }, copy: false);
+      await db.saveChecklistItems(base.id, [
+        (id: await id(base, 'Bib'), title: 'Bib'),
+        (id: null, title: 'Gloves'),
+      ]);
+
+      await db.deleteChecklist(base.id, copyToChildren: true);
+
+      expect(await own(ride), ['Lights', 'Bib', 'Gloves']);
+    });
+
+    test("another list's items are ignored", () async {
+      final transfer = await db.transferItems(ride.id, other.id, {
+        await id(base, 'Bib'),
+      }, copy: false);
+      expect(transfer.items, isEmpty);
+      expect(await own(base), ['Bib']);
+    });
+
+    test('undo leaves alone what has changed since', () async {
+      final helmet = await id(ride, 'Helmet');
+      final pump = await id(ride, 'Pump');
+      final transfer = await db.transferItems(ride.id, other.id, {
+        helmet,
+        pump,
+      }, copy: false);
+      await db.saveChecklistItems(other.id, [(id: pump, title: 'Pump')]);
+
+      await db.undoTransfer(transfer);
+      expect(await own(ride), ['Pump', 'Lights']);
+
+      final again = await db.transferItems(ride.id, other.id, {
+        pump,
+      }, copy: false);
+      await db.deleteChecklist(ride.id);
+      await db.undoTransfer(again);
+      expect(await own(other), ['Pump']);
+    });
+
+    test('the server refuses a bad request', () async {
+      for (final (method, args) in [
+        (
+          'transferItems',
+          {'fromId': ride.id, 'toId': ride.id, 'itemIds': [], 'copy': false},
+        ),
+        ('undoTransfer', {'transfer': <String, dynamic>{}}),
+      ]) {
+        await expectLater(
+          dispatchRpc(db, method, args),
+          throwsA(isA<RpcException>()),
+        );
+      }
     });
   });
 }
