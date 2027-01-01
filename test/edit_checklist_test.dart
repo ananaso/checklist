@@ -10,12 +10,29 @@ class _Store implements ChecklistStore {
   final List<String> titles;
   List<String>? saved;
 
-  @override
-  Stream<List<ChecklistSection>> watchChecklistSections(int id) =>
-      Stream.value([]);
+  /// The items list 2, which list 1 inherits from, has; none means no link.
+  List<String> inherited = [];
 
   @override
-  Future<List<ChecklistItem>> getChecklistItems(int checklistId) async => [
+  Stream<List<ChecklistSection>> watchChecklistSections(int id) =>
+      Stream.value([
+        if (id == 1 && inherited.isNotEmpty)
+          ChecklistSection(
+            Checklist(
+              id: 2,
+              createdAt: DateTime(2026),
+              title: 'Toiletries',
+              isFavorite: false,
+            ),
+            _items(2, inherited),
+          ),
+      ]);
+
+  @override
+  Future<List<ChecklistItem>> getChecklistItems(int checklistId) async =>
+      _items(checklistId, checklistId == 1 ? titles : inherited);
+
+  List<ChecklistItem> _items(int checklistId, List<String> titles) => [
     for (final (i, title) in titles.indexed)
       ChecklistItem(
         id: i,
@@ -30,7 +47,14 @@ class _Store implements ChecklistStore {
   Future<void> saveChecklistItems(
     int checklistId,
     List<({int? id, String title})> items,
-  ) async => saved = [for (final item in items) item.title];
+  ) async {
+    final titles = [for (final item in items) item.title];
+    if (checklistId == 1) {
+      saved = titles;
+    } else {
+      inherited = titles;
+    }
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -283,5 +307,59 @@ void main() {
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
     semantics.dispose();
+  });
+
+  testWidgets('shows inherited items, collapsed at first', (tester) async {
+    await start(tester);
+    expect(find.text('This list'), findsNothing);
+
+    store.inherited = ['Soap'];
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      Provider<ChecklistStore>.value(
+        value: store,
+        child: const MaterialApp(home: EditChecklist(checklistId: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('From Toiletries'), findsOneWidget);
+    expect(find.text('1 item'), findsOneWidget);
+    expect(find.text('Soap'), findsNothing);
+    await tester.tap(find.text('From Toiletries'));
+    await tester.pumpAndSettle();
+    expect(find.text('Soap'), findsOneWidget);
+    // Only the list's own rows can be changed here.
+    expect(find.byTooltip('Item options'), findsNWidgets(2));
+    expect(await save(tester), ['Tent', 'Stove']);
+  });
+
+  testWidgets('keeps the draft while a source list is edited', (tester) async {
+    store = _Store(['Tent'])..inherited = ['Soap'];
+    await tester.pumpWidget(
+      Provider<ChecklistStore>.value(
+        value: store,
+        child: const MaterialApp(home: EditChecklist(checklistId: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Pegs');
+
+    await tester.tap(find.byTooltip('Edit Toiletries'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Changes to Toiletries show in every list that inherits from it.',
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField), 'Razor');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(store.inherited, ['Soap', 'Razor']);
+    expect(store.saved, isNull);
+    expect(find.text('2 items'), findsOneWidget);
+    expect(await save(tester), ['Tent', 'Pegs']);
   });
 }
